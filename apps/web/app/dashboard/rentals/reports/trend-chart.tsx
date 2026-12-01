@@ -1,17 +1,15 @@
-import type { SeriesPoint } from "@/lib/rental-reports";
-
 /**
  * גרף מגמה קטן, בסגנון מדד בבורסה: קו + שטח, והנקודה האחרונה מסומנת. SVG טהור, בלי ספרייה.
  * `values` עם `null` = אין נתון בנקודה (למשל תפוסה בתקופה בלי ימי זמינות) — הקו נשבר שם.
  */
-export function TrendChart({
+export function TrendChart<T extends { label: string }>({
   points,
   pick,
   format,
   color,
 }: {
-  points: SeriesPoint[];
-  pick: (p: SeriesPoint) => number | null;
+  points: T[];
+  pick: (p: T) => number | null;
   format: (n: number) => string;
   color: string;
 }) {

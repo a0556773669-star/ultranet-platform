@@ -43,11 +43,13 @@ function TrendBadge({ trend, unit }: { trend: Trend | null; unit: "pp" | "pct" }
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({ label, value, hint, bad }: { label: string; value: string; hint?: string; bad?: boolean }) {
   return (
-    <div className="rounded-lg bg-[#f7f9fb] px-3 py-2">
+    <div className="rounded-lg px-3 py-2" style={{ background: bad ? "#fde8e8" : "#f7f9fb" }}>
       <div className="text-[12px] text-muted">{label}</div>
-      <div className="text-[19px] font-extrabold text-ink">{value}</div>
+      <div className="text-[19px] font-extrabold" style={{ color: bad ? RED : undefined }}>
+        {value}
+      </div>
       {hint && <div className="text-[11px] text-muted">{hint}</div>}
     </div>
   );
@@ -101,6 +103,13 @@ export default async function ReportsPage({
         to={report.to}
       />
 
+      {/* ── טבלת הסניפים: למעלה, תמיד כל הסניפים ── */}
+      <BranchesTable rows={report.perBranch} month={report.to.slice(0, 7)} />
+
+      <h3 className="-mb-2 text-[13px] font-extrabold text-muted">
+        גרפים וסיכומים — {report.noneSelected ? "לא נבחרו סניפים" : report.selectedIds.length === 0 ? "כל הסניפים" : `${report.selectedIds.length} סניפים נבחרים`}
+      </h3>
+
       {/* ── תפוסה ── */}
       <section className="card flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -112,7 +121,12 @@ export default async function ReportsPage({
         </div>
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div className="grid grid-cols-2 gap-2 self-start">
-            <Stat label="תפוסה" value={percent(t.occupancy)} />
+            <Stat
+              label="תפוסה"
+              value={percent(t.occupancy)}
+              hint={`יעד ${Math.round(report.occupancyTarget * 100)}%${t.occupancy !== null && t.occupancy < report.occupancyTarget ? " — מתחת ליעד" : ""}`}
+              bad={t.occupancy !== null && t.occupancy < report.occupancyTarget}
+            />
             <Stat label="ימי השכרה" value={nf.format(t.rentedDays)} hint={`מתוך ${nf.format(t.availableDays)} ימי זמינות`} />
           </div>
           {tiny ? (
@@ -198,8 +212,6 @@ export default async function ReportsPage({
         </div>
       </section>
 
-      {/* ── לפי סניף: תמיד כל הסניפים ── */}
-      <BranchesTable rows={report.perBranch} />
     </div>
   );
 }

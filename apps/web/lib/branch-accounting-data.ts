@@ -1,4 +1,5 @@
 import { getAdminFirestore } from "./firebase-admin";
+import { isAdvertisingExpense } from "./rental-targets";
 import type {
   Branch,
   FixedExpense,
@@ -293,6 +294,8 @@ export interface BranchFinancials {
   storeCommissionThisMonth: number;
   /** סך עלות ההוספה של מחשבים שנזקפה לסניף עד החודש המבוקש. */
   laptopCostToDate: number;
+  /** כל הוצאות הפרסום של החודש, במלוא הסכום (לא החלק של צד זה או אחר) — ראו `lib/rental-targets.ts`. */
+  advertisingThisMonth: number;
 }
 
 export interface BranchAccountingRawData {
@@ -721,6 +724,9 @@ export function computeBranchFinancials(branch: Branch, raw: BranchAccountingRaw
     storeCollectedThisMonth,
     storeCommissionThisMonth,
     laptopCostToDate: expenseLines.filter((e) => e.capital).reduce((sum, e) => sum + e.amount, 0),
+    advertisingThisMonth: thisMonthExpenses
+      .filter((e) => !e.capital && isAdvertisingExpense(e.desc, e.category))
+      .reduce((sum, e) => sum + e.amount, 0),
     ownerInvestedToDate: expenseLines.reduce((sum, e) => sum + e.ownerShare, 0),
     ownerEarnedToDate:
       incomeLines.reduce((sum, i) => sum + (i.amount * ownerPct) / 100, 0) + saleIncomeToDate - revenueShareToDate,

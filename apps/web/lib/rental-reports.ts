@@ -27,6 +27,13 @@ import {
   loadBranchAccountingRawData,
   type BranchAccountingRawData,
 } from "./branch-accounting-data";
+import {
+  AD_BUDGET_PER_COMPUTER,
+  OCCUPANCY_TARGET,
+  isAdApprovalMonth,
+  monthsToOccupancyTarget,
+  personalOccupancyTarget,
+} from "./rental-targets";
 
 const DAY_MS = 86_400_000;
 
@@ -57,6 +64,50 @@ export interface PeriodTotals {
   /** ממוצע ימי השכרה (השכרה פעילה נספרת עד היום); null = אין השכרות */
   avgDays: number | null;
   durations: { label: string; count: number }[];
+  /** כל הוצאות הפרסום בתקופה (כולל חודשי ההפעלה הראשונים) */
+  adSpend: number;
+  /** מתוכן: חודשי הפעלה ראשונים — באישור המזכירה, בלי תקרה */
+  adApprovalSpend: number;
+  /** התקרה לחודשים שאינם חודשי הפעלה: 100 ₪ × מחשב-חודשים */
+  adBudget: number;
+  /** הפרסום שמעבר לחודשי האישור חורג מהתקרה */
+  adOver: boolean;
+}
+
+/** שורת היסטוריה חודשית של סניף — מזינה את הניתוח הפנימי ואת היעד האישי. */
+export interface BranchMonthRow {
+  month: string;
+  occupancy: number | null;
+  availableDays: number;
+  rentedDays: number;
+  /** היעד האישי של החודש: התפוסה של החודש הקודם + 5 נק׳ (עד 55%); null = אין חודש קודם */
+  target: number | null;
+  revenue: number;
+  netProfit: number;
+  myProfit: number;
+  netPerComputer: number | null;
+  myPerComputer: number | null;
+  computerMonths: number;
+  adSpend: number;
+  adApprovalSpend: number;
+  adBudget: number;
+  adOver: boolean;
+  renters: number;
+  rentals: number;
+  avgDays: number | null;
+  /** החודש הנוכחי נספר רק עד היום */
+  partial: boolean;
+}
+
+export interface BranchReportRow extends PeriodTotals {
+  id: string;
+  name: string;
+  /** יעד התפוסה האישי לחודש שבו מסתיים הטווח; null = אין */
+  target: number | null;
+  targetMonth: string;
+  /** כמה חודשים עד 55% בקצב של 5 נק׳ בחודש, מהתפוסה של החודש האחרון */
+  monthsToGoal: number | null;
+  history: BranchMonthRow[];
 }
 
 export interface SeriesPoint {
@@ -90,7 +141,8 @@ export interface ReportResult {
   series: SeriesPoint[];
   bucket: "day" | "week" | "month";
   trends: { occupancy: Trend | null; revenue: Trend | null; netProfit: Trend | null; myProfit: Trend | null };
-  perBranch: (PeriodTotals & { id: string; name: string })[];
+  perBranch: BranchReportRow[];
+  occupancyTarget: number;
   /** הרווח חולק יחסית לימים כי הטווח אינו חודשים שלמים */
   profitIsEstimate: boolean;
 }
@@ -209,6 +261,27 @@ interface BranchDays {
   mine: number[];
   /** מחשבים שקולים של אותו יום, מנורמל: זמינים ÷ ימי החודש */
   equiv: number[];
+  /** הוצאות פרסום (מחולקות יחסית לימים) */
+  ad: number[];
+  /** מתוכן: חודשי הפעלה ראשונים */
+  adApproval: number[];
+  /** תקרת הפרסום של היום (0 בחודשי הפעלה ראשונים) */
+  adBudget: number[];
+}
+
+/** החודש שבו הסניף התחיל לפעול: המחשב/ההשכרה הראשונים, ובהיעדרם תאריך הפתיחה. */
+function branchStartMonth(raw: BranchAccountingRawData, branch: Branch): string | null {
+  let min = Number.POSITIVE_INFINITY;
+  for (const l of raw.laptopsByBranch.get(branch.id) ?? []) {
+    if (l.addedDate) min = Math.min(min, dayIndex(l.addedDate));
+    else {
+      const f = raw.firstRentalByLaptop.get(l.id);
+      if (f) min = Math.min(min, dayIndex(f));
+    }
+  }
+  if (Number.isFinite(min)) return monthOf(min);
+  const opened = branch.openedAt || branch.founded;
+  return opened ? opened.slice(0, 7) : null;
 }
 
 /** סורק את החלון [start, end] (אינדקסי יום) ובונה מערך לכל יום לכל סניף. */
@@ -221,7 +294,11 @@ function buildBranchDays(raw: BranchAccountingRawData, branch: Branch, start: nu
     net: new Array(n).fill(0),
     mine: new Array(n).fill(0),
     equiv: new Array(n).fill(0),
+    ad: new Array(n).fill(0),
+    adApproval: new Array(n).fill(0),
+    adBudget: new Array(n).fill(0),
   };
+  const startMonth = branchStartMonth(raw, branch);
   const laptops = (raw.laptopsByBranch.get(branch.id) ?? []) as Laptop[];
   const repairs = (raw.repairsByBranch.get(branch.id) ?? []) as LaptopRepair[];
   const rentals = (raw.rentalsByBranch.get(branch.id) ?? []) as Rental[];
@@ -272,9 +349,11 @@ function buildBranchDays(raw: BranchAccountingRawData, branch: Branch, start: nu
   const opened = firstActiveMonth(branch);
   const closedRaw = branch.closedAt || branch.deletedAt;
   const closed = closedRaw ? closedRaw.slice(0, 7) : null;
-  const cache = new Map<string, { net: number; mine: number } | null>();
+  const cache = new Map<string, { net: number; mine: number; ad: number } | null>();
   for (let d = start; d <= end; d++) {
     const m = monthOf(d);
+    const approval = isAdApprovalMonth(startMonth, m);
+    if (!approval) out.adBudget[d - start] = AD_BUDGET_PER_COMPUTER * out.equiv[d - start]!;
     let f = cache.get(m);
     if (f === undefined) {
       const existed = !branch.notStarted && (!opened || opened <= m) && (!closed || m <= closed);
@@ -285,6 +364,7 @@ function buildBranchDays(raw: BranchAccountingRawData, branch: Branch, start: nu
         f = {
           mine: fin.ownerOperatingProfitThisMonth,
           net: fin.ownerOperatingProfitThisMonth + fin.balanceThisMonth,
+          ad: fin.advertisingThisMonth,
         };
       }
       cache.set(m, f);
@@ -293,6 +373,8 @@ function buildBranchDays(raw: BranchAccountingRawData, branch: Branch, start: nu
     const dim = monthDivisor(d, today);
     out.net[d - start]! += f.net / dim;
     out.mine[d - start]! += f.mine / dim;
+    out.ad[d - start]! += f.ad / dim;
+    if (approval) out.adApproval[d - start]! += f.ad / dim;
   }
   return out;
 }
@@ -340,7 +422,7 @@ interface Slice {
 
 function summarize(slices: Slice[], lo: number, hi: number, offset: number, today: number): PeriodTotals {
   // lo/hi — אינדקסי יום מוחלטים; offset — האינדקס המוחלט של תא 0 במערכי הימים
-  let available = 0, rented = 0, revenue = 0, net = 0, mine = 0, equiv = 0;
+  let available = 0, rented = 0, revenue = 0, net = 0, mine = 0, equiv = 0, ad = 0, adAppr = 0, adBudget = 0;
   const clients = new Set<string>();
   let rentals = 0, totalDays = 0;
   const durations = [0, 0, 0, 0];
@@ -354,6 +436,9 @@ function summarize(slices: Slice[], lo: number, hi: number, offset: number, toda
       net += s.days.net[i]!;
       mine += s.days.mine[i]!;
       equiv += s.days.equiv[i]!;
+      ad += s.days.ad[i]!;
+      adAppr += s.days.adApproval[i]!;
+      adBudget += s.days.adBudget[i]!;
     }
     const st = rentalStats(s.rentals, lo, hi, today);
     st.clients.forEach((c) => clients.add(c));
@@ -376,6 +461,10 @@ function summarize(slices: Slice[], lo: number, hi: number, offset: number, toda
     rentals,
     avgDays: rentals > 0 ? totalDays / rentals : null,
     durations: labels.map((label, i) => ({ label, count: durations[i]! })),
+    adSpend: ad,
+    adApprovalSpend: adAppr,
+    adBudget,
+    adOver: ad - adAppr > adBudget + 0.5,
   };
 }
 
@@ -448,6 +537,80 @@ function buildSeries(slices: Slice[], lo: number, hi: number, offset: number): {
   return { series, bucket };
 }
 
+/* ───────────────────────── היסטוריה חודשית ───────────────────────── */
+
+/**
+ * שורה לכל חודש מאז שהסניף התחיל להראות פעילות. מחושב מאותם מערכי ימים שמזינים את הטבלה, כך שהסכום
+ * של חודש תמיד זהה למה שהטבלה מראה לאותו חודש. היעד האישי של חודש נגזר מהתפוסה של החודש שלפניו.
+ */
+function buildHistory(slice: Slice, offset: number, firstDay: number, today: number): BranchMonthRow[] {
+  const rows: BranchMonthRow[] = [];
+  let cursor = dayIndex(`${monthOf(firstDay)}-01`);
+  const thisMonth = monthOf(today);
+  let started = false;
+  let prev: BranchMonthRow | null = null;
+  while (cursor <= today) {
+    const month = monthOf(cursor);
+    const lo = Math.max(cursor, offset);
+    const hi = Math.min(cursor + daysInMonthOf(cursor) - 1, today);
+    const t = summarize([slice], lo, hi, offset, today);
+    const hasActivity = t.availableDays > 0 || t.revenue !== 0 || t.netProfit !== 0 || t.adSpend > 0;
+    if (hasActivity) started = true;
+    if (started) {
+      const row: BranchMonthRow = {
+        month,
+        occupancy: t.occupancy,
+        availableDays: t.availableDays,
+        rentedDays: t.rentedDays,
+        // היעד נגזר רק מחודש קלנדרי רציף שלפניו
+        target: prev && monthsDiff(prev.month, month) === 1 ? personalOccupancyTarget(prev.occupancy) : null,
+        revenue: t.revenue,
+        netProfit: t.netProfit,
+        myProfit: t.myProfit,
+        netPerComputer: t.netPerComputer,
+        myPerComputer: t.myPerComputer,
+        computerMonths: t.computerMonths,
+        adSpend: t.adSpend,
+        adApprovalSpend: t.adApprovalSpend,
+        adBudget: t.adBudget,
+        adOver: t.adOver,
+        renters: t.renters,
+        rentals: t.rentals,
+        avgDays: t.avgDays,
+        partial: month === thisMonth,
+      };
+      rows.push(row);
+      prev = row;
+    }
+    cursor += daysInMonthOf(cursor);
+  }
+  return rows;
+}
+
+function monthsDiff(a: string, b: string): number {
+  const [ay, am] = a.split("-").map(Number) as [number, number];
+  const [by, bm] = b.split("-").map(Number) as [number, number];
+  return (by - ay) * 12 + (bm - am);
+}
+
+/** מדדי סניף לדו"ח החודשי שנשלח לשותף: תפוסה בחודש, היעד האישי והיעד הראשי. */
+export function branchMonthOccupancy(
+  raw: BranchAccountingRawData,
+  branch: Branch,
+  month: string,
+  today = todayIsrael(),
+): { occupancy: number | null; target: number | null; globalTarget: number } {
+  const todayIdx = dayIndex(today);
+  const start = dayIndex(earliestActivity(raw, [branch], today));
+  const first = Math.min(start, dayIndex(`${month}-01`));
+  const slice: Slice = {
+    days: buildBranchDays(raw, branch, first, todayIdx, todayIdx),
+    rentals: (raw.rentalsByBranch.get(branch.id) ?? []) as Rental[],
+  };
+  const row = buildHistory(slice, first, first, todayIdx).find((r) => r.month === month);
+  return { occupancy: row?.occupancy ?? null, target: row?.target ?? null, globalTarget: OCCUPANCY_TARGET };
+}
+
 /* ───────────────────────── נקודת כניסה ───────────────────────── */
 
 export interface ReportQuery {
@@ -482,11 +645,13 @@ export async function loadRentalReport(query: ReportQuery): Promise<ReportResult
   const prevHi = lo - 1;
   const hasPrev = prevHi >= dayIndex(allStart);
 
-  const winStart = hasPrev ? prevLo : lo;
+  // החלון מתחיל תמיד מתחילת הפעילות של כל הסניפים — ההיסטוריה החודשית והיעד האישי צריכים אותו.
+  const globalStart = dayIndex(earliestActivity(raw, all, today));
+  const winStart = Math.min(hasPrev ? prevLo : lo, globalStart);
   // הטבלה למטה תמיד מכילה את כל סניפי ההשכרות, בלי קשר לבחירה; הסיכומים והגרפים — רק את הנבחרים.
   const allSlices: (Slice & { branch: Branch })[] = all.map((branch) => ({
     branch,
-    days: buildBranchDays(raw, branch, winStart, hi, todayIdx),
+    days: buildBranchDays(raw, branch, winStart, Math.max(hi, todayIdx), todayIdx),
     rentals: (raw.rentalsByBranch.get(branch.id) ?? []) as Rental[],
   }));
   const chosenIds = new Set(chosen.map((b) => b.id));
@@ -495,11 +660,21 @@ export async function loadRentalReport(query: ReportQuery): Promise<ReportResult
   const totals = summarize(slices, lo, hi, winStart, todayIdx);
   const previous = hasPrev ? summarize(slices, Math.max(prevLo, dayIndex(allStart)), prevHi, winStart, todayIdx) : null;
   const { series, bucket } = buildSeries(slices, lo, hi, winStart);
-  const perBranch = allSlices.map((s) => ({
-    id: s.branch.id,
-    name: s.branch.name,
-    ...summarize([s], lo, hi, winStart, todayIdx),
-  }));
+  const targetMonth = monthOf(hi);
+  const perBranch: BranchReportRow[] = allSlices.map((s) => {
+    const history = buildHistory(s, winStart, globalStart, todayIdx);
+    // "החודש האחרון" = החודש האחרון שהסתיים; רק אם אין כזה — החודש הנוכחי (חלקי).
+    const lastRow = [...history].reverse().find((r) => !r.partial) ?? history[history.length - 1];
+    return {
+      id: s.branch.id,
+      name: s.branch.name,
+      ...summarize([s], lo, hi, winStart, todayIdx),
+      target: history.find((r) => r.month === targetMonth)?.target ?? null,
+      targetMonth,
+      monthsToGoal: monthsToOccupancyTarget(lastRow?.occupancy ?? null),
+      history,
+    };
+  });
 
   const wholeMonths = from.endsWith("-01") && (to === today || dayString(hi + 1).endsWith("-01"));
   return {
@@ -514,6 +689,7 @@ export async function loadRentalReport(query: ReportQuery): Promise<ReportResult
     bucket,
     trends: computeTrends(totals, previous, series),
     perBranch,
+    occupancyTarget: OCCUPANCY_TARGET,
     profitIsEstimate: !wholeMonths,
     allStart,
   };
