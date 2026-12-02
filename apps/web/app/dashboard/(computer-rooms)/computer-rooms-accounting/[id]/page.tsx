@@ -16,6 +16,7 @@ import {
   saveMonthlyBranchIncomeAction,
 } from "../actions";
 import { SetupCostCard } from "@/components/accounting/setup-cost-card";
+import { lastClosedMonth } from "@/lib/recurring-expenses";
 import { IncomeEntryPanel } from "./income-entry-panel";
 import { MonthlyFlowChart } from "@/components/accounting/monthly-flow-chart";
 
@@ -118,7 +119,6 @@ export default async function ComputerRoomBranchAccountingPage({
   const monthly = summarizeByMonth(incomes);
   const importIncome = importBranchIncomeAction.bind(null, params.id);
   const clearImported = clearImportedBranchIncomeAction.bind(null, params.id);
-  const thisMonth = new Date().toISOString().slice(0, 7);
   // owner מזין את כל הסניפים בטופס אחד; שותף רואה רק את הסניף שלו - אותה בדיקה בדיוק חוזרת
   // ב-Server Action, כך שהרשימה כאן היא נוחות ולא ההרשאה עצמה.
   const entryBranches = branchMonthlyIncomeRows(data, isOwner ? undefined : [params.id]);
@@ -144,7 +144,7 @@ export default async function ComputerRoomBranchAccountingPage({
             <IncomeEntryPanel
               saveMonthly={saveMonthlyBranchIncomeAction}
               branches={entryBranches}
-              defaultMonth={thisMonth}
+              defaultMonth={lastClosedMonth()}
               back={`/dashboard/computer-rooms-accounting/${params.id}`}
               importIncome={importIncome}
               clearImported={clearImported}

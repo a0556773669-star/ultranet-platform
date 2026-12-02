@@ -162,6 +162,11 @@ function GoalLine({ row, board }: { row: GoalRow; board: Board }) {
             {row.monthsCounted === 1 ? "חודש מלא אחד" : `${row.monthsCounted} חודשים מלאים`}
           </div>
         )}
+        {row.currentMonthActual != null && row.goal.linkKind !== "inactive" && (
+          <div className="text-[10.5px] font-semibold text-muted">
+            החודש עד כה: {money(row.currentMonthActual)}
+          </div>
+        )}
       </td>
       <td className="min-w-[170px] px-3 py-2.5">
         {row.actual == null ? (

@@ -62,6 +62,8 @@ export interface GoalRow {
   trend: GoalTrend | null;
   /** מחשבים פעילים כרגע באתר (סניפי השכרות בלבד) */
   computersActual: number | null;
+  /** מה שנכנס עד כה בחודש הנוכחי (חודש פתוח - לא נכלל בממוצע). null = אין מקור נמדד */
+  currentMonthActual: number | null;
 }
 
 export interface GoalsBoard {
@@ -97,7 +99,7 @@ export async function loadGoalsBoard(): Promise<GoalsBoard> {
   const window = [-5, -4, -3, -2, -1, 0].map((d) => shiftMonth(lastFull, d));
   const prevMonths = window.slice(0, 3);
   const lastMonths = window.slice(3);
-  const wanted = new Set(window);
+  const wanted = new Set([...window, currentMonth()]);
 
   // מחזור לפי סניף ולפי חודש, רק לחודשים שהדף צריך.
   const byBranch = new Map<string, Record<string, number>>();
@@ -216,6 +218,7 @@ export async function loadGoalsBoard(): Promise<GoalsBoard> {
       trendPct,
       trend,
       computersActual,
+      currentMonthActual: series ? (series[currentMonth()] ?? 0) : null,
     };
   });
 
