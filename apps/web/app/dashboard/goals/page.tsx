@@ -3,6 +3,7 @@ import { requireOwner } from "@/lib/perms";
 import { loadGoalsBoard } from "@/lib/goals";
 import { importGoalsAction } from "./actions";
 import { GoalsBoard } from "./goals-board";
+import { MonthPicker } from "./month-picker";
 
 export const dynamic = "force-dynamic";
 
@@ -18,10 +19,10 @@ function monthTitle(month: string) {
 export default async function GoalsPage({
   searchParams,
 }: {
-  searchParams?: { imported?: string; importError?: string };
+  searchParams?: { imported?: string; importError?: string; m?: string };
 }) {
   await requireOwner();
-  const board = await loadGoalsBoard();
+  const board = await loadGoalsBoard(searchParams?.m);
   const from = board.months[0] ?? "";
   const to = board.months[board.months.length - 1] ?? "";
 
@@ -34,10 +35,11 @@ export default async function GoalsPage({
             יעדים
           </h1>
           <p className="mt-0.5 max-w-2xl text-[12.5px] text-muted">
-            יעד המחזור החודשי של כל סניף מול הממוצע החודשי של שלושת החודשים המלאים האחרונים
-            ({monthTitle(from)} – {monthTitle(to)}). המגמה משווה לשלושת החודשים שלפניהם. היעדים נטענים מקובץ
+            יעד המחזור החודשי של כל סניף מול {searchParams?.m ? "החודש שנבחר" : "הממוצע החודשי של שלושת החודשים המלאים האחרונים"}
+            ({from === to ? monthTitle(from) : `${monthTitle(from)} – ${monthTitle(to)}`}). המגמה משווה {from === to ? "לחודש שלפניו" : "לשלושת החודשים שלפניהם"}. היעדים נטענים מקובץ
             האקסל; הביצוע מתעדכן אוטומטית מהנתונים באתר.
           </p>
+          <MonthPicker selected={searchParams?.m ?? ""} />
         </div>
         <form
           action={importGoalsAction}
