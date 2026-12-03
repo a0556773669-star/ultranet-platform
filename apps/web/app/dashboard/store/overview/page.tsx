@@ -282,7 +282,7 @@ export default async function StoreOverviewPage() {
       </div>
 
       <p className="mt-3 max-w-3xl text-xs text-muted">
-        כל המחשבים מדור 12 ומעלה, חדשים. נייד: מסך 15.6 אינץ' ובלי מסך מגע אלא
+        כל המחשבים מדור 12 ומעלה, חדשים. נייד: מסך 15.6 אינץ&apos; ובלי מסך מגע אלא
         אם נאמר אחרת. המחירים משתנים עם השוק.
       </p>
     </div>
