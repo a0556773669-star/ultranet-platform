@@ -12,7 +12,7 @@ HERE = Path(__file__).parent
 FONTS = Path(os.environ.get("HEEBO_DIR", "/tmp/heebo/package/files"))
 OUT = HERE / "Ultranet-PC-Guide.pdf"
 
-SITE = "www.ultranet1.co.il"
+SITE = ""       # כתובת אתר / דף נחיתה. ריק = לא מוצג בשום מקום
 PHONE = ""      # אפשר למלא טלפון / כתובת, יופיעו בעמוד האחרון
 ADDRESS = ""
 
@@ -90,7 +90,8 @@ def body_html(pages):
     s = re.sub(r"\{\{ICON:(\w+)\}\}", lambda m: ICONS[m.group(1)], s)
     s = re.sub(r'(<h1 class="chapter[^"]*" id="(ch\d+)">)', lambda m: m.group(1) + f'<span style="font-size:1px;color:transparent;position:absolute">MARK{m.group(2)}END</span>', s)
     s = s.replace('<h2 class="pg" style="margin-top:0">מילון מונחים</h2>', '<h2 class="pg" style="margin-top:0">מילון מונחים<span style="font-size:1px;color:transparent">MARKglossEND</span></h2>')
-    s = s.replace("{{SITE}}", SITE)
+    pill = (f'<div style="display:inline-block; background:var(--teal); color:#fff; font-weight:800; font-size:13pt; padding:3.5mm 9mm; border-radius:10mm;">{SITE}</div>' if SITE else '')
+    s = s.replace('<div style="display:inline-block; background:var(--teal); color:#fff; font-weight:800; font-size:13pt; padding:3.5mm 9mm; border-radius:10mm;">{{SITE}}</div>', pill)
     contact = ""
     if PHONE or ADDRESS:
         bits = " &nbsp;|&nbsp; ".join(x for x in (PHONE, ADDRESS) if x)
