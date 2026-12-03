@@ -161,6 +161,10 @@ export function LedgerWorkspace({
           total={incomeTotal}
           emptyText="אין עדיין הכנסות"
           deleteAction={deleteIncomeAction}
+          computerBranches={computerBranches}
+          rentalsBranches={rentalsBranches}
+          branches={branches}
+          expenseTypes={expenseTypes}
         />
       )}
 
@@ -170,6 +174,11 @@ export function LedgerWorkspace({
           rows={expenseRows}
           total={expenseTotal}
           emptyText="עדיין לא סומנה אף הוצאה כמתחשבנת בראשי. מסמנים הוצאה בטופס שבו היא נרשמה."
+          deleteAction={deleteExtraExpenseAction}
+          computerBranches={computerBranches}
+          rentalsBranches={rentalsBranches}
+          branches={branches}
+          expenseTypes={expenseTypes}
         />
       )}
 
@@ -178,6 +187,8 @@ export function LedgerWorkspace({
           rows={purchaseRows}
           totalToMain={purchasesTotalToMain}
           deleteAction={deleteExtraExpenseAction}
+          branches={branches}
+          expenseTypes={expenseTypes}
         />
       )}
 

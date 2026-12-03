@@ -5,6 +5,9 @@ import { Layers, Repeat } from "lucide-react";
 import { CountsToMainBadge } from "@/components/counts-to-main-field";
 import { DataTable, money, type DataColumn } from "./data-table";
 import { DeleteEntryButton } from "./delete-entry-button";
+import type { RecurringPurchaseType } from "@ultranet/shared-types";
+import type { BranchOption } from "./add-income-button";
+import { EditPurchaseButton, type PurchaseEditData } from "./edit-entry-buttons";
 
 /**
  * רכישות והוצאות חד-פעמיות של העסק (`n_ah_expenses`) — עכשיו כטבלה ולא כרשימה.
@@ -26,13 +29,18 @@ export interface PurchaseRow {
   /** שם הסוג אם הרכישה סומנה כרכישה חוזרת */
   purchaseTypeName: string;
   countsToMain: boolean;
+  edit: PurchaseEditData;
 }
 
 export function PurchasesTable({
   rows,
   totalToMain,
   deleteAction,
+  branches,
+  expenseTypes,
 }: {
+  branches: BranchOption[];
+  expenseTypes: RecurringPurchaseType[];
   rows: PurchaseRow[];
   /** כמה מתוך הסכום נכנס בפועל לספר הראשי */
   totalToMain: number;
@@ -125,19 +133,22 @@ export function PurchasesTable({
       {
         key: "actions",
         label: "",
-        className: "w-[56px]",
+        className: "w-[84px]",
         align: "left",
         render: (r) => (
-          <DeleteEntryButton
-            compact
-            confirmText="למחוק את ההוצאה?"
-            action={() => deleteAction(r.id)}
-            successText="ההוצאה נמחקה"
-          />
+          <div className="flex items-center justify-end gap-1">
+            <EditPurchaseButton id={r.id} data={r.edit} branches={branches} expenseTypes={expenseTypes} />
+            <DeleteEntryButton
+              compact
+              confirmText="למחוק את ההוצאה?"
+              action={() => deleteAction(r.id)}
+              successText="ההוצאה נמחקה"
+            />
+          </div>
         ),
       },
     ],
-    [deleteAction],
+    [deleteAction, branches, expenseTypes],
   );
 
   return (
