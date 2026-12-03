@@ -765,6 +765,7 @@ export interface RecurringPurchaseType {
   /** הופסק: לא מוצע יותר בטפסים, אבל כל ההיסטוריה שלו נשארת בדוח. */
   archived?: boolean;
   note?: string;
+  mainSync?: InvestmentMainSync;
   createdAt: string;
 }
 
@@ -2213,6 +2214,19 @@ export interface Goal {
 }
 
 
+/**
+ * מה נעשה מול ההנה"ח הראשית עבור שורה בטאב ההשקעה (`lib/investment-main-sync.ts`):
+ * `created` — הטאב יצר מסמך בראשי (`collection`/`id`), ועריכה/מחיקה של השורה מעדכנות אותו;
+ * `linked` — הסכום נכתב לחודש חסר בהוצאה חוזרת שכבר הייתה בראשי, ושום דבר שם לא נוצר ולא נמחק.
+ */
+export interface InvestmentMainSync {
+  mode: "created" | "linked";
+  collection: string;
+  id: string;
+  /** YYYY-MM — רק ב-`linked` של הוצאה חד-פעמית */
+  month?: string;
+}
+
 /** סוגי תנועה בספר ההשקעה (`/dashboard/investment`). ראו SPEC, פרק "השקעה — יצחק ברון". */
 export type InvestmentEntryKind =
   /** כסף שהמשקיע העביר לפרויקט (הגדלת קרן ההשקעה) */
@@ -2252,6 +2266,7 @@ export interface InvestmentEntry {
   source?: "manual" | "import" | "recurring";
   sourceRef?: string;
   recurringId?: string;
+  mainSync?: InvestmentMainSync;
   createdAt: string;
   createdBy?: string;
 }
@@ -2272,5 +2287,6 @@ export interface InvestmentRecurringExpense {
   category?: string;
   expenseType?: "capital" | "operating";
   note?: string;
+  mainSync?: InvestmentMainSync;
   createdAt: string;
 }

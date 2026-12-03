@@ -261,7 +261,7 @@ pnpm dev        # turbo run dev — מריץ web + api
 | `n_laptop_sales` | `LaptopSale` | **מכירת מחשב מסניף השכרות** (2026-09): `laptopId`/`laptopName`, `date`/`month`, `price` (על כל מה שנמכר יחד), `items` (`laptop`/`charger`/`stick`/`sim`/`bag`), `simTransferred`/`netfreeTransferred` (רק כשנמכר סים), `buyerName`, `notes`. **100% לבעלים**: לא מתחלק עם השותף ולא נכנס לאחוזים מהברוטו; מתווסף במלואו ל-`settlementNetToOwner` של החודש (השותף מחזיק בכסף). לא נכתב ל-`n_ah_income` — מגיע לספר הראשי רק דרך סימון ההעברה החודשית |
 | `n_laptop_repairs` | `LaptopRepair` | **תקופת תיקון של מחשב נייד** (2026-10): `laptopId`, `branchId`, `laptopName` (לתצוגה), `from` (יום היציאה), `to` (רשות — יום החזרה; **חסר = התיקון פתוח**), `note`, ושדות רשות `lab`/`labContact`/`treatment` (פריט 12), `returnNote`, `createdAt`/`createdBy`, `closedAt`/`closedBy`. מסמך לכל תקופה — כמה תקופות לאותו מחשב נשמרות. נכתב רק מפעולה מפורשת ("הוצאת מחשב לתיקון"/"חזר מתיקון" ב-`/laptops`); תקופה פתוחה חוסמת השכרה חדשה של המחשב. לא משנה את `n_laptops` ולא נכנס לחישובי רווח. ראו "מחשב בתיקון" בסעיף ההשכרות |
 | `n_laptop_cost_rates` | `LaptopCostRate` | **עלות הוספת מחשב לסניף** (2026-09): כל מסמך הוא גרסת מחיר — `kind` (`standard`/`graphics`), `from` (מאיזה תאריך חלה), `items` (פירוט: מחשב, מטען, תיק, סטיק...), `total`. עדכון מחיר = גרסה חדשה, לעולם לא עריכה. העלות של מחשב = הגרסה של הסוג שלו שבתוקף ב-`addedDate` שלו (לפני הגרסה הראשונה — הראשונה). נזקפת לבעלים בלבד בהנה"ח של ההשכרות — ראו `lib/laptop-costs.ts` |
-| `n_investment_entries` | `InvestmentEntry` | **ספר ההשקעה של יצחק ברון** (2026-11, `/dashboard/investment`): שורה לכל תנועה — `kind` (`deposit` העברה מהמשקיע / `expense` הוצאה / `income` הכנסה / `profit_payout` רווחים ששולמו למשקיע / `principal_return` החזר קרן), `date` (YYYY-MM-DD — היום שבו הכסף עבר), `amount`, `description`, ובהוצאה גם `category` ו-`expenseType` (`capital` הקמה/פיתוח מקרן ההשקעה — ברירת מחדל; `operating` שוטפת, מנוכה מההכנסות לפני חלוקת הרווח). ב-`deposit` גם `purpose` (`entry_fee` דמי כניסה / `costs` עלויות פיתוח והוצאות; חסר = ממלא קודם את דמי הכניסה). `source`/`sourceRef` להגנה מכפילות בייבוא. כל המספרים בטאב נגזרים מהשורות (`lib/investment.ts`), אין סכומים שמורים |
+| `n_investment_entries` | `InvestmentEntry` | **ספר ההשקעה של יצחק ברון** (2026-11, `/dashboard/investment`): שורה לכל תנועה — `kind` (`deposit` העברה מהמשקיע / `expense` הוצאה / `income` הכנסה / `profit_payout` רווחים ששולמו למשקיע / `principal_return` החזר קרן), `date` (YYYY-MM-DD — היום שבו הכסף עבר), `amount`, `description`, ובהוצאה גם `category` ו-`expenseType` (`capital` הקמה/פיתוח מקרן ההשקעה — ברירת מחדל; `operating` שוטפת, מנוכה מההכנסות לפני חלוקת הרווח). ב-`deposit` גם `purpose` (`entry_fee` דמי כניסה / `costs` עלויות פיתוח והוצאות; חסר = ממלא קודם את דמי הכניסה). `source`/`sourceRef` להגנה מכפילות בייבוא. `mainSync` (רשות) — מה נעשה מול הראשי: `created` (נוצר מסמך שם) או `linked` (נכתב חודש בהוצאה חוזרת קיימת). כל המספרים בטאב נגזרים מהשורות (`lib/investment.ts`), אין סכומים שמורים |
 | `n_investment_recurring` | `InvestmentRecurringExpense` | **הוצאה חודשית קבועה בטאב ההשקעה**: `name`, `amount` (לחודש), `startDate`, `endDate` (רשות), `category`, `expenseType`. נרשמת פעם אחת ונצברת כהוצאה אחת בכל חודש, ביום של `startDate` (מתוקן לאורך החודש) ועד היום או `endDate`. **השורות החודשיות לא נשמרות** — `expandRecurring()` יוצר אותן בכל קריאה (מזהה `rec:<id>:<YYYY-MM>`), ולכן שינוי סכום משנה גם חודשים שכבר נצברו; לעדכון מחיר מהיום — תאריך סיום + הוצאה חדשה |
 | `n_investment_meta` | — | מסמך `report` בלבד: `sentAt`, `to`, `by` — מתי נשלח הדוח האחרון ליצחק |
 | `n_sticks` | `Stick` | סטיקים סלולריים + תמחור מדורג (`day1`/`day2`/`day3plus`) ומדרגות `weekPrice`/`monthPrice` (רשות) להשכרת סטיק בלבד; `linkedLaptopId` מקשר לסטיק שמשוייך למחשב ניתן להשכרה - מסונכרן אוטומטית מ-`n_laptops` (ראו סעיף 8, `/laptops`); `itemId` (רשות) - הפריט ב-`n_items` שמייצג את הסטיק הפיזי; `status`/`endedAt`/`endReason` (רשות) - כמו במחשב: סטיק שנמכר יחד עם מחשב או הוצא איתו יוצא מהרשימות הפעילות |
@@ -2333,6 +2333,14 @@ Firestore Emulator עם נתוני הדגמה, כתוביות בעברית צר�
 עותק לבעלים בלי לסמן כנשלח. שליחה דרך `lib/mailer.ts` (Resend): בלי `REPORT_FROM_EMAIL` זה מצב בדיקה שמגיע רק
 לכתובת של חשבון Resend, והמסך מזהיר על כך.
 
+**קישור להנה"ח הראשית (2026-12) — בלי כפל:** בכל הוצאה (חד-פעמית או חודשית קבועה) בוחרים מה קורה מול הראשי
+(`lib/investment-main-sync.ts`): **כבר רשום** (ברירת מחדל, לא נכתב כלום לראשי); **לרשום עכשיו** — הוצאה חד-פעמית
+נכתבת ל-`n_ah_expenses`, חודשית קבועה ל-`n_ah_fixed_expenses` (שתיהן `countsToMain: true`), ההפניה נשמרת ב-
+`mainSync` על השורה — עריכה מעדכנת את אותו מסמך, מחיקה מוחקת אותו (רק מסמך שהטאב יצר, לעולם לא קיים); **לעדכן הוצאה
+חוזרת קיימת בראשי** (`n_recurring_var_expenses`, `scope: "main"`, למשל משכורת) — נכתב סכום לכל חודש שחסר לה,
+ולעולם לא נדרס סכום שכבר הוזן. בהוצאה חודשית מקושרת, כל כניסה של הבעלים לטאב ממלאת בראשי את החודש החדש (עד החודש
+הנוכחי כולל) — זה העדכון האוטומטי.
+
 **הנחות חישוב (פרשנות, לאישור הבעלים — `lib/investment.ts`):** חלק המשקיע בחודש = 25% מהרווח הנקי החודשי
 כשהוא חיובי (חודש הפסד לא נצבר ולא מועבר הלאה); 9%/13% מחושבים שנתית על הקרן המשוקללת-זמן מתאריך כל הפקדה,
 בלי ריבית דריבית, והחסר מוצג כ"חישוב מידע" ולא כהתחייבות. הוצאה מסוג `capital` ממומנת מהקרן ואינה מנוכה מהרווח.
@@ -2645,6 +2653,7 @@ app שרץ בדפדפן ניתן ל"התקנה" כאפליקציה עם אייק
 | `apps/web/lib/partner-settlement.ts` | שכבת הטעינה בלבד: מביאה מ-Firestore ומריצה את `revenue-shares.ts` — `computeRevenueShareLines(month)` |
 | `apps/web/lib/laptop-names.ts` | טהור: כלל השם "מחשב N" / "מחשב N גרפיקה" (`laptopDisplayName`, `parseLaptopName`), מצב המחשב (`isLaptopActive`, `laptopActiveInMonth`) ושם הסטיק המקושר |
 | `apps/web/lib/laptop-costs.ts` | טהור: עלות הוספת מחשב לפי סוג וגרסת מחיר (`rateAt`, `laptopCostLines`, `laptopCostDate`) |
+| `apps/web/lib/investment-main-sync.ts` | הקישור של טאב ההשקעה להנה"ח הראשית: `none`/`create`/`link`, מילוי חודשים חסרים בהוצאה חוזרת קיימת בלי לדרוס |
 | `apps/web/lib/investment-report.ts` | בונה את מייל הדוח המפורט למשקיע מאותן שורות שהמסך מציג |
 | `apps/web/lib/investment.ts` | טהור: תנאי הסכם ההשקעה (`INVESTMENT_TERMS`) ו-`summarize()` — הושקע/יתרה/חלוקה חודשית/תשואה מתנועות `n_investment_entries` |
 | `apps/web/lib/fixed-expense-revision.ts` | "עדכון מחיר" של הוצאה קבועה בשני הקולקשנים — סגירה ופתיחת גרסה, בלי לשכתב חודשים שעברו |

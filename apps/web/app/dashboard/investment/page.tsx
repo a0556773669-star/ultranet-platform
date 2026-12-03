@@ -11,6 +11,8 @@ import {
   summarize,
 } from "@/lib/investment";
 import { mailerConfigError, mailerSandboxMode } from "@/lib/mailer";
+import { fillLinkedRecurring } from "@/lib/investment-main-sync";
+import { loadRecurringVariableExpenses } from "@/lib/recurring-expenses";
 import { InvestmentClient } from "./investment-client";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +36,17 @@ export default async function InvestmentPage() {
   const recurring = recurringSnap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Omit<InvestmentRecurringExpense, "id">) }))
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  // הוצאה חודשית שמקושרת להוצאה חוזרת בראשי (למשל משכורת): כל כניסה של הבעלים ממלאת בראשי את החודש
+  // החדש שחסר, ולא נוגעת בסכום שכבר הוזן. כך החודש הבא מתעדכן לבד.
+  if (isOwner) {
+    await Promise.all(
+      recurring
+        .filter((r) => r.mainSync?.mode === "linked")
+        .map((r) => fillLinkedRecurring(db, { ...r, id: r.mainSync!.id }, today).catch(() => [])),
+    );
+  }
+  const mainRecurring = (await loadRecurringVariableExpenses({ scope: "main" }).catch(() => []))
+    .map((r) => ({ id: r.id, name: r.name }));
   const entries = [
     ...snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InvestmentEntry, "id">) })),
     ...expandRecurring(recurring, today),
@@ -56,6 +69,7 @@ export default async function InvestmentPage() {
       <InvestmentClient
         entries={entries}
         recurring={recurring}
+        mainRecurring={mainRecurring}
         summary={summary}
         isOwner={isOwner}
         today={today}

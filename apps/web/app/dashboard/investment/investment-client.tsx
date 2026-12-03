@@ -72,15 +72,25 @@ type Draft = {
   expenseType: "capital" | "operating";
   purpose: "entry_fee" | "costs";
   note: string;
+  /** מול ההנה"ח הראשית: none = כבר רשום שם, create = לרשום עכשיו, link = להוצאה חוזרת קיימת בראשי */
+  mainMode: "none" | "create" | "link";
+  mainLinkId: string;
+  /** יש כבר מסמך בראשי שנוצר מהשורה הזו — עריכה מעדכנת אותו */
+  mainCreated: boolean;
 };
 
+function mainPayload(d: Draft): { mode: "none" | "create" | "link"; linkId?: string } {
+  return d.mainMode === "link" ? { mode: "link", linkId: d.mainLinkId } : { mode: d.mainMode };
+}
+
 function blank(kind: DraftKind, today: string, purpose: Draft["purpose"] = "entry_fee"): Draft {
-  return { kind, date: today, endDate: "", amount: "", description: "", category: EXPENSE_CATEGORIES[0], expenseType: "capital", purpose, note: "" };
+  return { kind, date: today, endDate: "", amount: "", description: "", category: EXPENSE_CATEGORIES[0], expenseType: "capital", purpose, note: "", mainMode: "none", mainLinkId: "", mainCreated: false };
 }
 
 export function InvestmentClient({
   entries,
   recurring,
+  mainRecurring,
   summary: s,
   isOwner,
   today,
@@ -89,6 +99,7 @@ export function InvestmentClient({
 }: {
   entries: InvestmentEntry[];
   recurring: InvestmentRecurringExpense[];
+  mainRecurring: { id: string; name: string }[];
   summary: InvestmentSummary;
   isOwner: boolean;
   today: string;
@@ -117,6 +128,7 @@ export function InvestmentClient({
               category: draft.category,
               expenseType: draft.expenseType,
               note: draft.note,
+              main: mainPayload(draft),
             })
           : await saveInvestmentEntryAction({
         id: draft.id,
@@ -128,6 +140,7 @@ export function InvestmentClient({
         expenseType: draft.expenseType,
         purpose: draft.purpose,
         note: draft.note,
+        main: draft.kind === "expense" ? mainPayload(draft) : undefined,
       });
       if (r.ok) {
         showSuccess(r.message);
@@ -138,7 +151,7 @@ export function InvestmentClient({
   }
 
   function remove(e: InvestmentEntry) {
-    if (!window.confirm(`למחוק את "${e.description}" (${money(e.amount)}, ${dmy(e.date)})?`)) return;
+    if (!window.confirm(`למחוק את "${e.description}" (${money(e.amount)}, ${dmy(e.date)})?${e.mainSync?.mode === "created" ? " גם השורה שנוצרה בהנה\"ח הראשית תימחק." : ""}`)) return;
     startTransition(async () => {
       const r = await deleteInvestmentEntryAction(e.id);
       if (r.ok) {
@@ -149,7 +162,7 @@ export function InvestmentClient({
   }
 
   function removeRecurring(r: InvestmentRecurringExpense) {
-    if (!window.confirm(`למחוק את ההוצאה הקבועה "${r.name}"? כל החודשים שנצברו ממנה יוסרו מהספר. כדי לעצור רק מכאן והלאה — הגדר תאריך סיום במקום.`)) return;
+    if (!window.confirm(`למחוק את ההוצאה הקבועה "${r.name}"? כל החודשים שנצברו ממנה יוסרו מהספר. כדי לעצור רק מכאן והלאה — הגדר תאריך סיום במקום.${r.mainSync?.mode === "created" ? " גם ההוצאה הקבועה שנוצרה בהנה\"ח הראשית תימחק." : ""}`)) return;
     startTransition(async () => {
       const res = await deleteInvestmentRecurringAction(r.id);
       if (res.ok) {
@@ -265,6 +278,9 @@ export function InvestmentClient({
                   </td>
                   <td className={TD}>
                     {e.description}
+                    {e.mainSync && (
+                      <span className="mr-1.5 rounded-full bg-teal-bg px-2 py-0.5 text-[10px] font-bold text-teal-dark">בראשי</span>
+                    )}
                     {e.source === "recurring" && (
                       <span className="mr-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">חודשית קבועה</span>
                     )}
@@ -297,6 +313,9 @@ export function InvestmentClient({
                             expenseType: e.expenseType ?? "capital",
                             purpose: e.purpose ?? "entry_fee",
                             note: e.note ?? "",
+                            mainMode: "none",
+                            mainLinkId: e.mainSync?.mode === "linked" ? e.mainSync.id : "",
+                            mainCreated: e.mainSync?.mode === "created",
                           })
                         }
                       >
@@ -331,6 +350,11 @@ export function InvestmentClient({
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px]">
                 <div>
                   <span className="font-bold text-ink">{r.name}</span>
+                  {r.mainSync && (
+                    <span className="mr-1.5 rounded-full bg-teal-bg px-2 py-0.5 text-[10px] font-bold text-teal-dark">
+                      {r.mainSync.mode === "linked" ? "מקושר לראשי" : "בראשי"}
+                    </span>
+                  )}
                   <span className="mr-2 text-muted">
                     {r.category ?? "אחר"} · {r.expenseType === "operating" ? "שוטפת" : "הקמה/פיתוח"} · מ-{dmy(r.startDate)}
                     {r.endDate ? ` עד ${dmy(r.endDate)}` : ""}
@@ -356,6 +380,9 @@ export function InvestmentClient({
                             expenseType: r.expenseType ?? "capital",
                             purpose: "entry_fee",
                             note: r.note ?? "",
+                            mainMode: "none",
+                            mainLinkId: r.mainSync?.mode === "linked" ? r.mainSync.id : "",
+                            mainCreated: r.mainSync?.mode === "created",
                           })
                         }
                       >
@@ -508,6 +535,41 @@ export function InvestmentClient({
                     <option value="operating">שוטפת (מנוכה מהרווח)</option>
                   </select>
                 </label>
+              </div>
+            )}
+            {(draft.kind === "expense" || draft.kind === "recurring") && (
+              <div className="rounded-lg border border-card-border bg-[#f9fafb] p-3">
+                <span className={LABEL}>הנה&quot;ח ראשית</span>
+                {draft.mainCreated ? (
+                  <p className="text-[12px] text-muted">נרשם בהנה&quot;ח הראשית מהטאב הזה — שמירה מעדכנת את אותה שורה ולא יוצרת כפילות.</p>
+                ) : (
+                  <>
+                    <select className={FIELD} value={draft.mainMode} onChange={(e) => setDraft({ ...draft, mainMode: e.target.value as Draft["mainMode"] })}>
+                      <option value="none">כבר רשום בהנה&quot;ח הראשית — לא לרשום שוב</option>
+                      <option value="create">לא רשום — לרשום בהנה&quot;ח הראשית</option>
+                      <option value="link" disabled={mainRecurring.length === 0}>לעדכן הוצאה חוזרת שכבר קיימת בראשי (למשל משכורת)</option>
+                    </select>
+                    {draft.mainMode === "link" && (
+                      <select className={`${FIELD} mt-2`} value={draft.mainLinkId} onChange={(e) => setDraft({ ...draft, mainLinkId: e.target.value })}>
+                        <option value="">בחר הוצאה חוזרת...</option>
+                        {mainRecurring.map((m) => (
+                          <option key={m.id} value={m.id}>{m.name}</option>
+                        ))}
+                      </select>
+                    )}
+                    <p className="mt-1 text-[11px] text-muted">
+                      {draft.mainMode === "link"
+                        ? draft.kind === "recurring"
+                          ? "נרשם סכום בראשי לכל חודש שעוד חסר שם (עד החודש הנוכחי), וכל חודש חדש יתעדכן לבד. סכום שכבר הוזן לא נדרס."
+                          : "נרשם הסכום לחודש של התאריך אם הוא עוד חסר בראשי. סכום שכבר הוזן שם לא נדרס."
+                        : draft.mainMode === "create"
+                          ? draft.kind === "recurring"
+                            ? "נוצרת בראשי הוצאה קבועה חודשית באותו סכום ובאותם תאריכים."
+                            : "נוצרת בראשי הוצאה נוספת באותו תאריך וסכום."
+                          : "לא נכתב כלום לראשי. כל מה שכבר רשום שם נשאר כפי שהוא."}
+                    </p>
+                  </>
+                )}
               </div>
             )}
             {draft.kind === "deposit" && (

@@ -19,6 +19,12 @@ import {
 import { buildInvestmentReport } from "@/lib/investment-report";
 import { loadReportLogoUrl } from "@/lib/branch-month-report";
 import { getOwnerName } from "@/lib/owner-name";
+import {
+  removeCreatedInMain,
+  syncExpenseToMain,
+  syncRecurringToMain,
+  type MainSyncInput,
+} from "@/lib/investment-main-sync";
 import { sendHtmlEmail, mailerSandboxMode, SANDBOX_NOTICE } from "@/lib/mailer";
 
 export interface InvestmentActionResult {
@@ -44,6 +50,8 @@ export interface InvestmentEntryInput {
   expenseType?: "capital" | "operating";
   purpose?: "entry_fee" | "costs";
   note?: string;
+  /** מה לעשות מול ההנה"ח הראשית — רק להוצאה. ברירת מחדל: כבר רשום, לא לרשום שוב. */
+  main?: MainSyncInput;
 }
 
 export async function saveInvestmentEntryAction(input: InvestmentEntryInput): Promise<InvestmentActionResult> {
@@ -74,21 +82,35 @@ export async function saveInvestmentEntryAction(input: InvestmentEntryInput): Pr
     };
 
     const db = getAdminFirestore();
-    if (input.id) {
-      const ref = db.collection(INVESTMENT_COLLECTION).doc(input.id);
-      const snap = await ref.get();
-      if (!snap.exists) return { ok: false, message: "השורה לא נמצאה" };
-      // set (לא merge): שדות שהוסרו בעריכה — למשל קטגוריה אחרי שינוי סוג — נעלמים באמת.
-      await ref.set({ ...data, createdAt: (snap.data() as InvestmentEntry).createdAt, updatedAt: new Date().toISOString() });
-    } else {
-      await db.collection(INVESTMENT_COLLECTION).add({
-        ...data,
-        createdAt: new Date().toISOString(),
-        createdBy: session?.user?.email ?? undefined,
-      });
+    const ref = input.id ? db.collection(INVESTMENT_COLLECTION).doc(input.id) : db.collection(INVESTMENT_COLLECTION).doc();
+    const prev = input.id ? await ref.get() : null;
+    if (input.id && !prev?.exists) return { ok: false, message: "השורה לא נמצאה" };
+    const prevData = prev?.data() as InvestmentEntry | undefined;
+
+    // קודם הראשי, ואחר כך השורה: אם הכתיבה לראשי נכשלת לא נשארת שורה שחושבת שהיא רשומה שם.
+    let mainSync = prevData?.mainSync;
+    let note = "";
+    if (input.kind === "expense") {
+      const res = await syncExpenseToMain(
+        db,
+        input.main ?? { mode: "none" },
+        { date: input.date, amount, description, category: data.category },
+        prevData?.mainSync,
+      );
+      if (res.sync) mainSync = res.sync;
+      note = res.note;
     }
+    // set (לא merge): שדות שהוסרו בעריכה — למשל קטגוריה אחרי שינוי סוג — נעלמים באמת.
+    await ref.set({
+      ...data,
+      ...(mainSync ? { mainSync } : {}),
+      createdAt: prevData?.createdAt ?? new Date().toISOString(),
+      ...(prevData ? { updatedAt: new Date().toISOString() } : {}),
+      ...(!prevData && session?.user?.email ? { createdBy: session.user.email } : {}),
+    });
+    if (note) revalidatePath("/dashboard/accounting");
     revalidatePath("/dashboard/investment");
-    return { ok: true, message: "נשמר" };
+    return { ok: true, message: note ? `נשמר · ${note}` : "נשמר" };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "אירעה שגיאה" };
   }
@@ -98,9 +120,15 @@ export async function deleteInvestmentEntryAction(id: string): Promise<Investmen
   try {
     await requireOwnerScope();
     if (!id) return { ok: false, message: "חסר מזהה" };
-    await getAdminFirestore().collection(INVESTMENT_COLLECTION).doc(id).delete();
+    const db = getAdminFirestore();
+    const ref = db.collection(INVESTMENT_COLLECTION).doc(id);
+    const snap = await ref.get();
+    const sync = (snap.data() as InvestmentEntry | undefined)?.mainSync;
+    await removeCreatedInMain(db, sync);
+    await ref.delete();
     revalidatePath("/dashboard/investment");
-    return { ok: true, message: "נמחק" };
+    if (sync?.mode === "created") revalidatePath("/dashboard/accounting");
+    return { ok: true, message: sync?.mode === "created" ? 'נמחק (גם מההנה"ח הראשית)' : "נמחק" };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "אירעה שגיאה" };
   }
@@ -115,6 +143,7 @@ export interface RecurringInput {
   category?: string;
   expenseType?: "capital" | "operating";
   note?: string;
+  main?: MainSyncInput;
 }
 
 /** הוצאה חודשית קבועה — נרשמת פעם אחת, וכל חודש נצברת מעצמה (ראו `expandRecurring`). */
@@ -140,16 +169,19 @@ export async function saveInvestmentRecurringAction(input: RecurringInput): Prom
       ...(input.note?.trim() ? { note: input.note.trim() } : {}),
     };
     const db = getAdminFirestore();
-    if (input.id) {
-      const ref = db.collection(INVESTMENT_RECURRING_COLLECTION).doc(input.id);
-      const snap = await ref.get();
-      if (!snap.exists) return { ok: false, message: "ההוצאה לא נמצאה" };
-      await ref.set({ ...data, createdAt: (snap.data() as InvestmentRecurringExpense).createdAt });
-    } else {
-      await db.collection(INVESTMENT_RECURRING_COLLECTION).add({ ...data, createdAt: new Date().toISOString() });
-    }
+    const ref = input.id
+      ? db.collection(INVESTMENT_RECURRING_COLLECTION).doc(input.id)
+      : db.collection(INVESTMENT_RECURRING_COLLECTION).doc();
+    const prev = input.id ? await ref.get() : null;
+    if (input.id && !prev?.exists) return { ok: false, message: "ההוצאה לא נמצאה" };
+    const prevData = prev?.data() as InvestmentRecurringExpense | undefined;
+    const today = new Date().toISOString().slice(0, 10);
+    const res = await syncRecurringToMain(db, input.main ?? { mode: "none" }, data, prevData?.mainSync, today);
+    const mainSync = res.sync ?? prevData?.mainSync;
+    await ref.set({ ...data, ...(mainSync ? { mainSync } : {}), createdAt: prevData?.createdAt ?? new Date().toISOString() });
+    if (res.note) revalidatePath("/dashboard/accounting");
     revalidatePath("/dashboard/investment");
-    return { ok: true, message: "נשמר" };
+    return { ok: true, message: res.note ? `נשמר · ${res.note}` : "נשמר" };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "אירעה שגיאה" };
   }
@@ -159,9 +191,14 @@ export async function deleteInvestmentRecurringAction(id: string): Promise<Inves
   try {
     await requireOwnerScope();
     if (!id) return { ok: false, message: "חסר מזהה" };
-    await getAdminFirestore().collection(INVESTMENT_RECURRING_COLLECTION).doc(id).delete();
+    const db = getAdminFirestore();
+    const ref = db.collection(INVESTMENT_RECURRING_COLLECTION).doc(id);
+    const sync = ((await ref.get()).data() as InvestmentRecurringExpense | undefined)?.mainSync;
+    await removeCreatedInMain(db, sync);
+    await ref.delete();
     revalidatePath("/dashboard/investment");
-    return { ok: true, message: "נמחק" };
+    if (sync?.mode === "created") revalidatePath("/dashboard/accounting");
+    return { ok: true, message: sync?.mode === "created" ? 'נמחק (גם מההנה"ח הראשית)' : "נמחק" };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "אירעה שגיאה" };
   }
