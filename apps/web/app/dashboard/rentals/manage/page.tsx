@@ -1,10 +1,10 @@
-import { FileText, Laptop as LaptopIcon, Wifi } from "lucide-react";
+import { FileText, Laptop as LaptopIcon, Usb, Wifi } from "lucide-react";
 import { requireModuleAccess } from "@/lib/perms";
 import { getAdminFirestore } from "@/lib/firebase-admin";
 import { makeNedarimResolver, nedarimRouteOptions } from "@/lib/nedarim";
 import type { Rental, RentalClient, Laptop, Stick, Branch, CollectionRoute } from "@ultranet/shared-types";
 import { effectiveLaptopRates, effectiveStickRates } from "@/lib/rental-pricing";
-import { isLaptopActive } from "@/lib/laptop-names";
+import { isLaptopActive, isStandaloneStick } from "@/lib/laptop-names";
 import { LAPTOP_REPAIRS_COLLECTION, openRepairsByLaptop, repairDaysText } from "@/lib/laptop-repairs";
 import { BranchPicker } from "@/components/branch-picker";
 import { parseBranchSelection } from "@/lib/branch-selection";
@@ -297,8 +297,14 @@ export default async function RentalsPage({ searchParams }: { searchParams?: { m
                 const bLaptops = laptopsList
                   .filter((l) => l.branchId === b.id && isLaptopActive(l))
                   .sort((x, y) => x.name.localeCompare(y.name, "he", { numeric: true }));
+                // סטיק מושכר (כל סוג) + סטיק עצמאי פעיל גם כשהוא פנוי — סטיק של מחשב פנוי לא מקבל ריבוע
+                // משלו (הוא חלק מהמחשב), אבל סטיק עצמאי הוא פריט להשכרה בפני עצמו.
                 const bRentedSticks = sticksList
-                  .filter((s) => s.branchId === b.id && renterName(s.id, "stick"))
+                  .filter(
+                    (s) =>
+                      s.branchId === b.id &&
+                      (renterName(s.id, "stick") || (isStandaloneStick(s) && isLaptopActive(s))),
+                  )
                   .sort((x, y) => x.name.localeCompare(y.name, "he", { numeric: true }));
                 if (bLaptops.length === 0 && bRentedSticks.length === 0) return null;
                 return (
@@ -368,19 +374,34 @@ export default async function RentalsPage({ searchParams }: { searchParams?: { m
                       })}
                       {bRentedSticks.map((s) => {
                         const renter = renterName(s.id, "stick");
+                        const standalone = isStandaloneStick(s);
                         return (
                           <div
                             key={s.id}
-                            className="relative flex aspect-square flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl border border-red-200 bg-gradient-to-b from-red-50 to-white p-2 text-center shadow-sm"
+                            className={`relative flex aspect-square flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl border p-2 text-center shadow-sm ${
+                              renter
+                                ? "border-red-200 bg-gradient-to-b from-red-50 to-white"
+                                : "border-indigo-200 bg-gradient-to-b from-indigo-50 to-white"
+                            }`}
                           >
-                            <span className="absolute inset-x-0 top-0 h-1 bg-red-400" aria-hidden />
-                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-red-600">
-                              <Wifi className="h-[18px] w-[18px]" />
+                            <span className={`absolute inset-x-0 top-0 h-1 ${renter ? "bg-red-400" : "bg-indigo-400"}`} aria-hidden />
+                            <span
+                              className={`flex h-9 w-9 items-center justify-center rounded-full ${
+                                renter ? "bg-red-100 text-red-600" : "bg-white text-indigo-600 shadow-sm"
+                              }`}
+                            >
+                              {standalone ? <Usb className="h-[18px] w-[18px]" /> : <Wifi className="h-[18px] w-[18px]" />}
                             </span>
                             <div className="w-full truncate text-[12.5px] font-extrabold leading-tight text-ink" title={s.name}>
                               {s.name}
                             </div>
-                            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10.5px] font-bold text-white">מושכר</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold text-white ${
+                                renter ? "bg-red-600" : "bg-indigo-500"
+                              }`}
+                            >
+                              {renter ? "מושכר" : "פנוי"}
+                            </span>
                             {renter && (
                               <div className="w-full truncate text-[10.5px] text-muted" title={renter}>
                                 {renter}

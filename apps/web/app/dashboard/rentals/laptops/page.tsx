@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { Laptop as LaptopIcon } from "lucide-react";
+import { Laptop as LaptopIcon, Usb } from "lucide-react";
 import { requireModuleAccess } from "@/lib/perms";
 import { getAdminFirestore } from "@/lib/firebase-admin";
 import type { Laptop, Branch, FixedExpense, LaptopSale, LaptopRepair, Rental, Stick } from "@ultranet/shared-types";
 import { LAPTOP_SALES_COLLECTION } from "@/lib/branch-accounting-data";
-import { deleteLaptopAction, syncAllSticksAction } from "./actions";
+import { deleteLaptopAction, deleteStandaloneStickAction, syncAllSticksAction } from "./actions";
+import { StandaloneSticksList } from "./standalone-sticks-list";
+import { isLaptopActive, isStandaloneStick } from "@/lib/laptop-names";
 import { LaptopsList } from "./laptops-list";
 import { LaptopRenameTool } from "./laptop-rename-tool";
 import type { BranchFixedExpenseOption } from "./laptop-exit-modal";
@@ -15,7 +17,7 @@ import { EquipmentSummary, IdleEquipmentList } from "./equipment-overview";
 export default async function LaptopsPage({
   searchParams,
 }: {
-  searchParams?: { synced?: string; branch?: string };
+  searchParams?: { synced?: string; branch?: string; stickError?: string };
 }) {
   const session = await requireModuleAccess("rentals");
   const role = session.user?.role;
@@ -77,6 +79,12 @@ export default async function LaptopsPage({
   const branchName = (id: string) => branchNameById.get(id) ?? "-";
   const idleRows = idleEquipment(laptops, sticks, rentals, today);
 
+  // סטיקים עצמאיים פעילים (בלי מחשב) — רשימה נפרדת עם אייקון משלה.
+  const standaloneSticks = sticks.filter((s) => isStandaloneStick(s) && isLaptopActive(s));
+  const stickDeleteActions = Object.fromEntries(
+    standaloneSticks.map((s) => [s.id, deleteStandaloneStickAction.bind(null, s.id)]),
+  ) as Record<string, () => void>;
+
   const deleteActions = Object.fromEntries(
     laptops.map((l) => [l.id, deleteLaptopAction.bind(null, l.id)])
   ) as Record<string, () => void>;
@@ -107,6 +115,14 @@ export default async function LaptopsPage({
           >
             + הוסף מחשב
           </Link>
+          <Link
+            href="/dashboard/rentals/sticks/new"
+            className="flex items-center gap-1 rounded-[10px] border border-indigo-200 bg-white px-4 py-2 text-sm font-bold text-indigo-700 transition hover:bg-indigo-50"
+            title="סטיק שמוחזק בסניף בלי מחשב משויך"
+          >
+            <Usb className="h-4 w-4" />
+            הוסף סטיק (בלי מחשב)
+          </Link>
         </div>
       </div>
 
@@ -115,6 +131,12 @@ export default async function LaptopsPage({
           {Number(searchParams.synced) > 0
             ? `נוצרו ${searchParams.synced} סטיקים חדשים להשכרה.`
             : "לכל המחשבים כבר יש סטיק להשכרה - אין מה לעדכן."}
+        </div>
+      )}
+
+      {searchParams?.stickError === "has-rentals" && (
+        <div className="mb-4 rounded-card border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
+          אי אפשר למחוק סטיק שיש לו השכרות — יש להוציא אותו מהסניף במקום (ההיסטוריה והכנסות נשמרות).
         </div>
       )}
 
@@ -132,6 +154,13 @@ export default async function LaptopsPage({
         initialBranchIds={isOwner && searchParams?.branch ? [searchParams.branch] : []}
         repairs={repairs}
         rentedLaptopIds={rentedLaptopIds}
+      />
+
+      <StandaloneSticksList
+        sticks={standaloneSticks}
+        branches={branches}
+        isOwner={isOwner}
+        deleteActions={stickDeleteActions}
       />
 
       <IdleEquipmentList

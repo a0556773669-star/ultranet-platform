@@ -269,7 +269,7 @@ export function NewRentalForm({
               const laptopInRepair = !rented && !!s.linkedLaptopId && !!repairLaptopIds?.includes(s.linkedLaptopId);
               return (
                 <option key={s.id} value={s.id} disabled={rented || laptopInRepair}>
-                  {s.name} ({s.day1} ₪/יום ראשון){rented ? " — מושכר כרגע" : laptopInRepair ? " — המחשב שלו בתיקון" : ""}
+                  {s.linkedLaptopId ? "" : "🔌 "}{s.name}{s.linkedLaptopId ? "" : " (עצמאי)"} ({s.day1} ₪/יום ראשון){rented ? " — מושכר כרגע" : laptopInRepair ? " — המחשב שלו בתיקון" : ""}
                 </option>
               );
             })}
@@ -406,6 +406,7 @@ export function NewRentalForm({
                       <option value="">בחירת פריט…</option>
                       {options.map((o) => (
                         <option key={o.id} value={o.id}>
+                          {x.kind === "stick" && !(o as Stick).linkedLaptopId ? "🔌 " : ""}
                           {o.name}
                         </option>
                       ))}

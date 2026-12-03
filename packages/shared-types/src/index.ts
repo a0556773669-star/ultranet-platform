@@ -499,6 +499,9 @@ export interface Stick {
     /** מחיר לחודש (רשות; 0/ריק = אין מדרגת חודש לסטיק הזה) */
     monthPrice?: number;
     linkedLaptopId?: string | null;
+    /** סטיק עצמאי (ללא `linkedLaptopId`): מספר רץ בסניף, שם התצוגה הוא "סטיק עצמאי N".
+     *  סטיק עצמאי אינו מחשב — לא נספר במעקב הרווח למחשב, אבל ההכנסות/הוצאות שלו נספרות כרגיל. */
+    number?: number;
     /** n_items doc id of the physical stick this catalogue entry stands for (שכבה 2). */
     itemId?: string;
   /** כמו `Laptop.status`: סטיק שנמכר (יחד עם מחשב) או הוצא יחד עם המחשב שלו יוצא מהרשימות

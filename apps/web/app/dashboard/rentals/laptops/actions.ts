@@ -11,6 +11,8 @@ import {
   laptopDisplayName,
   parseLaptopName,
   stickNameForLaptop,
+  isStandaloneStick,
+  standaloneStickName,
 } from "@/lib/laptop-names";
 import { LAPTOP_SALES_COLLECTION } from "@/lib/branch-accounting-data";
 import { nextMonth, reviseFixedExpenseAmount } from "@/lib/fixed-expense-revision";
@@ -252,6 +254,117 @@ export async function syncAllSticksAction() {
   }
   revalidatePath("/dashboard/rentals", "layout");
   redirect(`/dashboard/rentals/laptops?synced=${created}`);
+}
+
+/* ------------------------------------------------------------------ *
+ * סטיק עצמאי — סטיק בלי מחשב (`n_sticks` ללא `linkedLaptopId`)
+ * ------------------------------------------------------------------ */
+
+function parseStandaloneStick(formData: FormData, branchId: string) {
+  const rawNumber = Number(String(formData.get("number") ?? "").trim());
+  const number = Number.isInteger(rawNumber) && rawNumber > 0 ? rawNumber : undefined;
+  const pricing = parseStickPricing(formData);
+  return {
+    number,
+    data: stripUndefined({
+      branchId,
+      number,
+      name: number ? standaloneStickName(number) : "",
+      sim: String(formData.get("simNumber") ?? "").trim() || undefined,
+      linkedLaptopId: null,
+      ...pricing,
+    }),
+  };
+}
+
+/** האם יש בסניף סטיק עצמאי פעיל אחר עם אותו מספר. */
+async function standaloneStickNumberTaken(branchId: string, number: number, exceptId: string | null) {
+  const snap = await getAdminFirestore().collection("n_sticks").where("branchId", "==", branchId).get();
+  return snap.docs.some((d) => {
+    if (d.id === exceptId) return false;
+    const s = d.data() as Omit<Stick, "id">;
+    return isStandaloneStick(s) && isLaptopActive(s) && s.number === number;
+  });
+}
+
+export async function createStandaloneStickAction(formData: FormData) {
+  const session = await requireSession();
+  const role = session.user?.role;
+  const branchId =
+    role === "owner" ? String(formData.get("branchId") ?? "").trim() : String(session.user?.branchId ?? "").trim();
+  const { number, data } = parseStandaloneStick(formData, branchId);
+  if (!branchId || !number) {
+    redirect(`/dashboard/rentals/sticks/new?error=${role !== "owner" && !branchId ? "no-branch" : "missing"}`);
+  }
+  if (await standaloneStickNumberTaken(branchId, number, null)) {
+    redirect("/dashboard/rentals/sticks/new?error=duplicate");
+  }
+  try {
+    await getAdminFirestore().collection("n_sticks").add(data);
+  } catch (e) {
+    throw new Error("שגיאה בשמירת הסטיק ל-Firestore: " + (e instanceof Error ? e.message : String(e)));
+  }
+  revalidatePath("/dashboard/rentals", "layout");
+  redirect("/dashboard/rentals/laptops");
+}
+
+/** טוען סטיק עצמאי ובודק שהמשתמש רשאי לגעת בו (בעלים, או סניף שלו). */
+async function loadStandaloneStick(id: string) {
+  const session = await requireSession();
+  const ref = getAdminFirestore().collection("n_sticks").doc(id);
+  const snap = await ref.get();
+  const stick = snap.exists ? ({ ...(snap.data() as Omit<Stick, "id">), id } as Stick) : null;
+  if (!stick || !isStandaloneStick(stick)) throw new Error("הסטיק לא נמצא");
+  if (session.user?.role !== "owner" && stick.branchId !== session.user?.branchId) throw new Error("אין הרשאה");
+  return { session, ref, stick };
+}
+
+export async function updateStandaloneStickAction(id: string, formData: FormData) {
+  const { session, ref, stick } = await loadStandaloneStick(id);
+  const branchId =
+    session.user?.role === "owner" ? String(formData.get("branchId") ?? "").trim() || stick.branchId : stick.branchId;
+  const { number, data } = parseStandaloneStick(formData, branchId);
+  if (!number) redirect(`/dashboard/rentals/sticks/${id}?error=missing`);
+  if (await standaloneStickNumberTaken(branchId, number, id)) {
+    redirect(`/dashboard/rentals/sticks/${id}?error=duplicate`);
+  }
+  // `sim` נמחק כשמרוקנים אותו; שאר השדות נכתבים כמו שהם.
+  const { FieldValue } = await import("firebase-admin/firestore");
+  await ref.set({ ...data, ...(data.sim ? {} : { sim: FieldValue.delete() }) }, { merge: true });
+  revalidatePath("/dashboard/rentals", "layout");
+  redirect("/dashboard/rentals/laptops");
+}
+
+/** האם הסטיק מושכר כרגע — אי אפשר להוציא/למחוק סטיק שיושב אצל לקוח. */
+async function standaloneStickRentedNow(id: string): Promise<boolean> {
+  const r = await getAdminFirestore()
+    .collection("n_rentals")
+    .where("itemId", "==", id)
+    .where("status", "==", "active")
+    .limit(1)
+    .get();
+  return !r.empty;
+}
+
+/** הוצאה מהסניף: הסטיק יוצא מהרשימות הפעילות ולא נמחק (ההשכרות וההכנסות שלו נשארות). */
+export async function removeStandaloneStickAction(id: string, date: string): Promise<{ ok: boolean; message: string }> {
+  const { ref, stick } = await loadStandaloneStick(id);
+  if (await standaloneStickRentedNow(id)) return { ok: false, message: "הסטיק מושכר כרגע — יש לסגור את ההשכרה לפני" };
+  const endedAt = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
+  await ref.set({ status: "removed", endedAt }, { merge: true });
+  revalidatePath("/dashboard/rentals", "layout");
+  return { ok: true, message: `${stick.name} הוצא מהסניף` };
+}
+
+/** מחיקה מוחלטת — רק לבעלים, ורק לסטיק שמעולם לא הושכר (אחרת מוציאים במקום למחוק). */
+export async function deleteStandaloneStickAction(id: string) {
+  await requireOwner();
+  const { ref } = await loadStandaloneStick(id);
+  const used = await getAdminFirestore().collection("n_rentals").where("itemId", "==", id).limit(1).get();
+  if (!used.empty) redirect("/dashboard/rentals/laptops?stickError=has-rentals");
+  await ref.delete();
+  revalidatePath("/dashboard/rentals", "layout");
+  redirect("/dashboard/rentals/laptops");
 }
 
 /* ------------------------------------------------------------------ *

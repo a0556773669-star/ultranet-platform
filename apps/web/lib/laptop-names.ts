@@ -53,6 +53,16 @@ export function laptopActiveInMonth(l: Pick<Laptop, "addedDate" | "endedAt">, mo
   return true;
 }
 
+/** סטיק שנוצר בלי מחשב (אין לו `linkedLaptopId`) — "סטיק עצמאי". */
+export function isStandaloneStick(s: { linkedLaptopId?: string | null }): boolean {
+  return !s.linkedLaptopId;
+}
+
+/** שם התצוגה של סטיק עצמאי: "סטיק עצמאי 31". */
+export function standaloneStickName(number: number): string {
+  return `סטיק עצמאי ${number}`;
+}
+
 /** "סטיק 20" למחשב "מחשב 20" — אותו כלל כמו בסנכרון הסטיק המקושר. */
 export function stickNameForLaptop(laptopName: string): string {
   const match = laptopName.match(/\d+/);
