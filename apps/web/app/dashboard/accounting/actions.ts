@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { FieldValue } from "firebase-admin/firestore";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getAdminFirestore } from "@/lib/firebase-admin";
@@ -111,6 +112,47 @@ export async function createIncomeAction(formData: FormData) {
   revalidateMain();
 }
 
+/**
+ * עריכת הכנסה קיימת בספר הראשי. הסוג (`type`) לא משתנה בעריכה - הוא קובע את התחום ואת
+ * מנגנון הקבלות, ושינוי שלו פירושו הכנסה אחרת (מחיקה והוספה מחדש). שדות הקבלה
+ * (`receiptDocNumber`, `receiptPdfUrl`...) לא נוגעים כאן בכלל.
+ */
+export async function updateIncomeAction(id: string, formData: FormData) {
+  await requireOwner();
+  const ref = getAdminFirestore().collection("n_ah_income").doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("ההכנסה לא נמצאה - ייתכן שנמחקה");
+  const current = snap.data() as Omit<AccountingIncome, "id">;
+
+  const date = String(formData.get("date") ?? "");
+  const amount = Number(formData.get("amount") ?? 0);
+  if (!date || !amount) throw new Error("תאריך וסכום הם שדות חובה");
+
+  const patch: Record<string, unknown> = {
+    date,
+    amount,
+    month: date.slice(0, 7),
+  };
+  const desc = String(formData.get("desc") ?? "").trim();
+  if (desc) patch.desc = desc;
+
+  if (current.type === "laptops" || current.type === "cash") {
+    const branchId = String(formData.get("branchId") ?? "").trim();
+    if (!branchId) throw new Error(current.type === "cash" ? "נא לבחור קופה" : "נא לבחור סניף ניידים");
+    patch.branchId = branchId;
+  }
+  if (current.type === "sale") {
+    const soldTo = String(formData.get("soldTo") ?? "").trim();
+    patch.soldTo = soldTo || FieldValue.delete();
+  }
+  if (current.type === "laptops") {
+    patch.receiptIssued = formData.get("receiptIssued") === "on";
+  }
+
+  await ref.update(patch);
+  revalidateMain();
+}
+
 export async function deleteIncomeAction(id: string) {
   await requireOwner();
   await getAdminFirestore().collection("n_ah_income").doc(id).delete();
@@ -157,6 +199,34 @@ export async function createExtraExpenseAction(formData: FormData) {
     ...(linkedBranchIds.length > 0 ? { linkedBranchIds } : {}),
   });
   await getAdminFirestore().collection("n_ah_expenses").add(data);
+  revalidateMain();
+}
+
+/** עריכת רכישה/הוצאה חד-פעמית של העסק (`n_ah_expenses`) - אותם שדות כמו בטופס ההוספה. */
+export async function updateExtraExpenseAction(id: string, formData: FormData) {
+  await requireOwner();
+  const ref = getAdminFirestore().collection("n_ah_expenses").doc(id);
+  if (!(await ref.get()).exists) throw new Error("ההוצאה לא נמצאה - ייתכן שנמחקה");
+
+  const date = String(formData.get("date") ?? "");
+  const amount = Number(formData.get("amount") ?? 0);
+  if (!date || !amount) throw new Error("תאריך וסכום הם שדות חובה");
+  const category = String(formData.get("category") ?? "").trim();
+  const linkedBranchIds = formData.getAll("linkedBranchIds").map((v) => String(v)).filter(Boolean);
+  const business = String(formData.get("business") ?? "general") as AccountingExpense["business"];
+  const expenseTypeId = await resolveExpenseTypeIdFromForm(formData, business);
+
+  await ref.update({
+    date,
+    amount,
+    month: date.slice(0, 7),
+    desc: String(formData.get("desc") ?? "").trim() || category || "הוצאה",
+    business,
+    countsToMain: countsToMainFromForm(formData),
+    category: category || FieldValue.delete(),
+    linkedBranchIds: linkedBranchIds.length > 0 ? linkedBranchIds : FieldValue.delete(),
+    expenseTypeId: expenseTypeId ?? FieldValue.delete(),
+  });
   revalidateMain();
 }
 

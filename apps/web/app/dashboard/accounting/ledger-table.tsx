@@ -5,6 +5,14 @@ import { TrendingDown, TrendingUp } from "lucide-react";
 import { DataTable, money, type DataColumn } from "./data-table";
 import { IssueReceiptButton } from "./receipt-button";
 import { DeleteEntryButton } from "./delete-entry-button";
+import type { RecurringPurchaseType } from "@ultranet/shared-types";
+import type { BranchOption } from "./add-income-button";
+import {
+  EditIncomeButton,
+  EditPurchaseButton,
+  type IncomeEditData,
+  type PurchaseEditData,
+} from "./edit-entry-buttons";
 
 /**
  * טבלת הספר הראשי — הכנסות או הוצאות, אותה טבלה בדיוק.
@@ -29,6 +37,9 @@ export interface LedgerTableRow {
   soldTo?: string;
   receipt?: { issued: boolean; docNumber?: string; clientName?: string };
   deletable?: boolean;
+  /** נתוני העריכה - קיימים רק לשורות שאפשר לערוך כאן (הכנסה ידנית / "הוצאה נוספת") */
+  incomeEdit?: IncomeEditData;
+  purchaseEdit?: PurchaseEditData;
 }
 
 const COL = { date: "w-[98px]", category: "w-[126px]", origin: "w-[150px]", amount: "w-[96px]" };
@@ -39,14 +50,22 @@ export function LedgerTable({
   total,
   emptyText,
   deleteAction,
+  computerBranches,
+  rentalsBranches,
+  branches,
+  expenseTypes,
 }: {
   kind: "income" | "expense";
   rows: LedgerTableRow[];
   /** הסכום הכולל של הספר, לפני סינון — הכותרת מציגה אותו גם כשמסננים */
   total: number;
   emptyText: string;
-  /** נמסר רק להכנסות, ורק הוא מפעיל את עמודת המחיקה */
+  /** מוחק שורה שסומנה `deletable` (הכנסה ידנית, או "הוצאה נוספת") */
   deleteAction?: (id: string) => Promise<void>;
+  computerBranches: BranchOption[];
+  rentalsBranches: BranchOption[];
+  branches: BranchOption[];
+  expenseTypes: RecurringPurchaseType[];
 }) {
   const isIncome = kind === "income";
   const amountClass = isIncome ? "text-emerald-600" : "text-red-600";
@@ -112,14 +131,13 @@ export function LedgerTable({
       },
     ];
 
-    if (!isIncome) return base;
-
     return [
       ...base,
       {
         key: "actions",
         label: "",
         className: "w-[84px]",
+        align: "left",
         render: (r) => (
           <div className="flex items-center justify-end gap-1 overflow-hidden">
             {/* מסמך מופק רק על כסף שלא נסלק: העברה מסניף ניידים, ומזומן שנמשך מקופה.
@@ -136,19 +154,30 @@ export function LedgerTable({
                 defaultClientName={r.receipt.clientName}
               />
             )}
+            {r.incomeEdit && (
+              <EditIncomeButton
+                id={r.id}
+                data={r.incomeEdit}
+                computerBranches={computerBranches}
+                rentalsBranches={rentalsBranches}
+              />
+            )}
+            {r.purchaseEdit && (
+              <EditPurchaseButton id={r.id} data={r.purchaseEdit} branches={branches} expenseTypes={expenseTypes} />
+            )}
             {r.deletable && deleteAction && (
               <DeleteEntryButton
                 compact
-                confirmText="למחוק את שורת ההכנסה?"
+                confirmText={isIncome ? "למחוק את שורת ההכנסה?" : "למחוק את ההוצאה?"}
                 action={() => deleteAction(r.id)}
-                successText="ההכנסה נמחקה"
+                successText={isIncome ? "ההכנסה נמחקה" : "ההוצאה נמחקה"}
               />
             )}
           </div>
         ),
       },
     ];
-  }, [isIncome, amountClass, deleteAction]);
+  }, [isIncome, amountClass, deleteAction, computerBranches, rentalsBranches, branches, expenseTypes]);
 
   return (
     <DataTable
@@ -165,7 +194,7 @@ export function LedgerTable({
       total={total}
       defaultSortKey="date"
       emptyText={emptyText}
-      minWidth={isIncome ? 666 : 582}
+      minWidth={666}
     />
   );
 }

@@ -1286,6 +1286,7 @@ pnpm dev        # turbo run dev — מריץ web + api
 | כפתור | מה נפתח | לאן זה נכתב |
 |---|---|---|
 | **הוספת הכנסה** (`add-income-button.tsx`) | בחירת סוג — אשראי / מזומן / ניידים / מכירה — ואז השדות של אותו סוג בלבד | `n_ah_income` (`createIncomeAction`) |
+| **עריכת הכנסה / הוצאה** (`edit-entry-buttons.tsx`) | כפתור עריכה בשורה, באותם שדות של טופס ההוספה על הערכים השמורים. הכנסה: תאריך, סכום, תיאור, וסניף/"למי נמכר"/"יצא מסמך" לפי הסוג — **הסוג עצמו לא משתנה** (קובע תחום וקבלות; מוחקים ומוסיפים מחדש) ושדות הקבלה לא נגעים. הוצאה: כל שדות הטופס. מחיקה ועריכה זמינות בטבלת "הכנסות" (שורות `n_ah_income`), בטבלת "הוצאות" (שורות מקור "הוצאות נוספות" בלבד; שאר המקורות נערכים במסך הסניף שלהם) ובטבלת הרכישות | `n_ah_income` (`updateIncomeAction`), `n_ah_expenses` (`updateExtraExpenseAction`) |
 | **הוספת הוצאה** (`add-expense-button.tsx`) | בחירת סוג — **הוצאה קבועה** / **קבועה משתנה** / **הוצאה-רכישה** — ואז השדות המלאים של אותו סוג | `n_ah_fixed_expenses` / `n_recurring_var_expenses` (scope `main`) / `n_ah_expenses` |
 
 שלוש אפשרויות ההוצאה הן אותה שאלה בשלוש תשובות — האם ההוצאה חוזרת, והאם הסכום ידוע — ולכן
@@ -1301,7 +1302,7 @@ pnpm dev        # turbo run dev — מריץ web + api
 |---|---|---|
 | הכנסות | כל שורות ההכנסה של הספר, עם הפקת מסמך ומחיקה | `MainLedger.income` |
 | הוצאות | כל שורות ההוצאה שסומנו `countsToMain` | `MainLedger.expenses` |
-| רכישות והוצאות ח"פ | הרכישות החד-פעמיות של העסק עצמו + מחיקה (`purchases-table.tsx`) | `n_ah_expenses` |
+| רכישות והוצאות ח"פ | הרכישות החד-פעמיות של העסק עצמו + עריכה ומחיקה (`purchases-table.tsx`, `edit-entry-buttons.tsx`, `updateExtraExpenseAction`) | `n_ah_expenses` |
 | רכישות חוזרות | כמה באמת הולך על כל מוצר, בכל העסק (`recurring-purchases-table.tsx`) | `loadRecurringPurchaseIndex` |
 | הוצאות קבועות | ההוצאות הקבועות של העסק + צבירה, הפסקה ומחיקה (`fixed-expenses-table.tsx`) | `n_ah_fixed_expenses` |
 | עדכון קבוע משתנה | הזנת הסכום החודשי לכל ההוצאות הקבועות המשתנות **מכל המודולים**, + הפסקה/חידוש/מחיקה והיסטוריה מלאה (`recurring-update-table.tsx`) | `n_recurring_var_expenses`, כל ה-scopes |

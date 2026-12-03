@@ -168,24 +168,54 @@ export default async function AccountingHomePage() {
             }
           : undefined,
       deletable: Boolean(raw),
+      incomeEdit: raw
+        ? {
+            type: raw.type,
+            date: raw.date,
+            amount: raw.amount,
+            desc: raw.desc,
+            branchId: raw.branchId,
+            soldTo: raw.soldTo,
+            receiptIssued: raw.receiptIssued,
+          }
+        : undefined,
     };
   });
-
-  const expenseRows: LedgerTableRow[] = ledger.expenses.map((entry) => ({
-    key: `${entry.source}|${entry.id}`,
-    id: entry.id,
-    date: entry.date,
-    desc: entry.desc,
-    amount: entry.amount,
-    origin: entry.origin,
-    category: entry.category ?? "",
-  }));
 
   // רכישות והוצאות חד-פעמיות של העסק עצמו. הן חלק מהוצאות הספר רק כשסומנו, ולכן הן
   // טבלה נפרדת ולא חלק מטבלת ההוצאות: כאן רואים גם את מה שלא נספר בשורה התחתונה.
   const extraExpenses = extraSnap.docs
     .map((d) => ({ ...(d.data() as Omit<AccountingExpense, "id">), id: d.id }) as AccountingExpense)
     .filter((e) => e.date);
+
+  const purchaseEditOf = (e: AccountingExpense) => ({
+    date: e.date,
+    amount: e.amount || 0,
+    desc: e.desc,
+    category: e.category ?? "",
+    business: e.business ?? "general",
+    countsToMain: countsToMain(e),
+    linkedBranchIds: e.linkedBranchIds ?? [],
+    expenseTypeId: e.expenseTypeId,
+  });
+  const extraById = new Map(extraExpenses.map((e) => [e.id, e]));
+
+  // שורות "הוצאות נוספות" אפשר לערוך ולמחוק ישירות מכאן. שאר המקורות (הוצאה של סניף,
+  // קבועה, מרובת סניפים...) נערכות במסך הסניף שלהן - אותה רשומה, אותה אמת.
+  const expenseRows: LedgerTableRow[] = ledger.expenses.map((entry) => {
+    const extra = entry.source === "extra" ? extraById.get(entry.id) : undefined;
+    return {
+      key: `${entry.source}|${entry.id}`,
+      id: entry.id,
+      date: entry.date,
+      desc: entry.desc,
+      amount: entry.amount,
+      origin: entry.origin,
+      category: entry.category ?? "",
+      deletable: Boolean(extra),
+      purchaseEdit: extra ? purchaseEditOf(extra) : undefined,
+    };
+  });
 
   const purchaseRows: PurchaseRow[] = extraExpenses.map((e) => ({
     id: e.id,
@@ -197,6 +227,7 @@ export default async function AccountingHomePage() {
     branchesLabel: (e.linkedBranchIds ?? []).map((id) => branchNameById.get(id) ?? id).join(" · "),
     purchaseTypeName: (e.expenseTypeId && purchaseIndex.byType.get(e.expenseTypeId)?.type.name) || "",
     countsToMain: countsToMain(e),
+    edit: purchaseEditOf(e),
   }));
   const purchasesTotalToMain = extraExpenses
     .filter((e) => countsToMain(e))
