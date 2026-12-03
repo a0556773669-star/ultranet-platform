@@ -1,8 +1,16 @@
 import { PiggyBank } from "lucide-react";
 import { requireModuleAccess } from "@/lib/perms";
 import { getAdminFirestore } from "@/lib/firebase-admin";
-import type { InvestmentEntry } from "@ultranet/shared-types";
-import { INVESTMENT_COLLECTION, INVESTMENT_TERMS, summarize } from "@/lib/investment";
+import type { InvestmentEntry, InvestmentRecurringExpense } from "@ultranet/shared-types";
+import {
+  INVESTMENT_COLLECTION,
+  INVESTMENT_META_COLLECTION,
+  INVESTMENT_RECURRING_COLLECTION,
+  INVESTMENT_TERMS,
+  expandRecurring,
+  summarize,
+} from "@/lib/investment";
+import { mailerConfigError, mailerSandboxMode } from "@/lib/mailer";
 import { InvestmentClient } from "./investment-client";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +24,22 @@ export default async function InvestmentPage() {
   const session = await requireModuleAccess("investment");
   const isOwner = session.user?.role === "owner";
 
-  const snap = await getAdminFirestore().collection(INVESTMENT_COLLECTION).get();
-  const entries = snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<InvestmentEntry, "id">) }))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-
+  const db = getAdminFirestore();
+  const [snap, recurringSnap, metaSnap] = await Promise.all([
+    db.collection(INVESTMENT_COLLECTION).get(),
+    db.collection(INVESTMENT_RECURRING_COLLECTION).get(),
+    db.collection(INVESTMENT_META_COLLECTION).doc("report").get(),
+  ]);
   const today = new Date().toISOString().slice(0, 10);
+  const recurring = recurringSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Omit<InvestmentRecurringExpense, "id">) }))
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const entries = [
+    ...snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InvestmentEntry, "id">) })),
+    ...expandRecurring(recurring, today),
+  ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const summary = summarize(entries, today);
+  const lastReport = metaSnap.exists ? (metaSnap.data() as { sentAt: string; to: string }) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -36,7 +53,15 @@ export default async function InvestmentPage() {
           והמספרים מתעדכנים מיד.
         </p>
       </div>
-      <InvestmentClient entries={entries} summary={summary} isOwner={isOwner} today={today} />
+      <InvestmentClient
+        entries={entries}
+        recurring={recurring}
+        summary={summary}
+        isOwner={isOwner}
+        today={today}
+        lastReport={lastReport}
+        mailer={{ error: mailerConfigError(), sandbox: mailerSandboxMode() }}
+      />
     </div>
   );
 }

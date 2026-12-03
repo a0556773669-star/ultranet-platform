@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Trash2, PiggyBank } from "lucide-react";
-import type { InvestmentEntry, InvestmentEntryKind } from "@ultranet/shared-types";
+import { Mail, Pencil, Plus, Repeat, Trash2, PiggyBank } from "lucide-react";
+import type { InvestmentEntry, InvestmentEntryKind, InvestmentRecurringExpense } from "@ultranet/shared-types";
 import { Modal } from "@/components/modal";
 import { useToast } from "@/lib/toast";
 import {
@@ -12,7 +12,13 @@ import {
   KIND_LABELS,
   type InvestmentSummary,
 } from "@/lib/investment";
-import { deleteInvestmentEntryAction, saveInvestmentEntryAction } from "./actions";
+import {
+  deleteInvestmentEntryAction,
+  deleteInvestmentRecurringAction,
+  saveInvestmentEntryAction,
+  saveInvestmentRecurringAction,
+  sendInvestmentReportAction,
+} from "./actions";
 
 function money(n: number) {
   return `${Math.round(n).toLocaleString("he-IL")} ₪`;
@@ -50,31 +56,44 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
   );
 }
 
+/** `recurring` = הוצאה חודשית קבועה (נשמרת כהגדרה אחת, לא כשורה) */
+type DraftKind = InvestmentEntryKind | "recurring";
+
+const DRAFT_KIND_LABELS: Record<DraftKind, string> = { ...KIND_LABELS, recurring: "הוצאה חודשית קבועה" };
+
 type Draft = {
   id?: string;
-  kind: InvestmentEntryKind;
+  kind: DraftKind;
   date: string;
+  endDate: string;
   amount: string;
   description: string;
   category: string;
   expenseType: "capital" | "operating";
+  purpose: "entry_fee" | "costs";
   note: string;
 };
 
-function blank(kind: InvestmentEntryKind, today: string): Draft {
-  return { kind, date: today, amount: "", description: "", category: EXPENSE_CATEGORIES[0], expenseType: "capital", note: "" };
+function blank(kind: DraftKind, today: string, purpose: Draft["purpose"] = "entry_fee"): Draft {
+  return { kind, date: today, endDate: "", amount: "", description: "", category: EXPENSE_CATEGORIES[0], expenseType: "capital", purpose, note: "" };
 }
 
 export function InvestmentClient({
   entries,
+  recurring,
   summary: s,
   isOwner,
   today,
+  lastReport,
+  mailer,
 }: {
   entries: InvestmentEntry[];
+  recurring: InvestmentRecurringExpense[];
   summary: InvestmentSummary;
   isOwner: boolean;
   today: string;
+  lastReport: { sentAt: string; to: string } | null;
+  mailer: { error: string | null; sandbox: boolean };
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [filter, setFilter] = useState<InvestmentEntryKind | "all">("all");
@@ -87,7 +106,19 @@ export function InvestmentClient({
   function save() {
     if (!draft) return;
     startTransition(async () => {
-      const r = await saveInvestmentEntryAction({
+      const r =
+        draft.kind === "recurring"
+          ? await saveInvestmentRecurringAction({
+              id: draft.id,
+              name: draft.description,
+              amount: Number(draft.amount),
+              startDate: draft.date,
+              endDate: draft.endDate,
+              category: draft.category,
+              expenseType: draft.expenseType,
+              note: draft.note,
+            })
+          : await saveInvestmentEntryAction({
         id: draft.id,
         kind: draft.kind,
         date: draft.date,
@@ -95,6 +126,7 @@ export function InvestmentClient({
         description: draft.description,
         category: draft.category,
         expenseType: draft.expenseType,
+        purpose: draft.purpose,
         note: draft.note,
       });
       if (r.ok) {
@@ -116,7 +148,31 @@ export function InvestmentClient({
     });
   }
 
-  const balanceNegative = s.fundBalance < 0;
+  function removeRecurring(r: InvestmentRecurringExpense) {
+    if (!window.confirm(`למחוק את ההוצאה הקבועה "${r.name}"? כל החודשים שנצברו ממנה יוסרו מהספר. כדי לעצור רק מכאן והלאה — הגדר תאריך סיום במקום.`)) return;
+    startTransition(async () => {
+      const res = await deleteInvestmentRecurringAction(r.id);
+      if (res.ok) {
+        showSuccess(res.message);
+        router.refresh();
+      } else showError(res.message);
+    });
+  }
+
+  function sendReport(target: "investor" | "me") {
+    if (target === "investor" && !window.confirm("לשלוח ליצחק ברון דוח מפורט עם כל ההעברות, ההוצאות וההכנסות עד היום?")) return;
+    startTransition(async () => {
+      const res = await sendInvestmentReportAction(target);
+      if (res.ok) {
+        showSuccess(res.message);
+        router.refresh();
+      } else showError(res.message);
+    });
+  }
+
+  const monthlyRecurring = recurring
+    .filter((r) => !r.endDate || r.endDate >= today)
+    .reduce((sum, r) => sum + r.amount, 0);
 
   return (
     <>
@@ -125,18 +181,33 @@ export function InvestmentClient({
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="הושקע עד היום" value={money(s.deposited)} hint={`מתוך תקרה ${money(INVESTMENT_TERMS.cap)} · נשאר ${money(s.capRemaining)}`} />
         <Stat label="הוצאות הפרויקט" value={money(s.expensesTotal)} hint={`הקמה ופיתוח ${money(s.capitalExpenses)} · שוטפות ${money(s.operatingExpenses)}`} />
-        <Stat
-          label={balanceNegative ? "ממתין להעברה מהמשקיע" : "יתרה בקרן"}
-          value={money(Math.abs(s.fundBalance))}
-          tone={balanceNegative ? "bad" : "good"}
-          hint={balanceNegative ? "הוצאות שמומנו ועוד לא כוסו בהעברה" : "הפקדות פחות הוצאות"}
-        />
+        <Stat label="סה&quot;כ להעביר היום" value={money(s.totalDue)} tone={s.totalDue > 0 ? "bad" : "good"} hint="דמי כניסה שנשארו + עלויות שעוד לא כוסו" />
         <Stat label="הכנסות הפרויקט" value={money(s.incomeTotal)} hint={`רווח נקי מצטבר ${money(s.netProfit)}`} tone={s.netProfit < 0 ? "bad" : undefined} />
         <Stat label="חלק המשקיע ברווחים (25%)" value={money(s.investorShareAccrued)} hint={`שולם ${money(s.investorPaid)}`} />
         <Stat label="ממתין לתשלום למשקיע" value={money(s.investorOwed)} tone={s.investorOwed > 0 ? "bad" : undefined} hint="חלק שנצבר פחות מה ששולם" />
         <Stat label="תשואה שנתית (מחושב)" value={`${s.annualizedReturnPct.toLocaleString("he-IL")}%`} hint={`יעד קבוע ${INVESTMENT_TERMS.floorRate * 100}%–${INVESTMENT_TERMS.ceilingRate * 100}% בפירעון`} />
         <Stat label="חסר ליעד 9% / 13%" value={`${money(s.shortfallToFloor)} / ${money(s.shortfallToCeiling)}`} hint="השלמה בפירעון לפי סעיף 5 (מחושב, לא התחייבות)" />
       </div>
+
+      <section className="rounded-card border border-card-border bg-white p-4 shadow-card">
+        <h2 className="mb-2 text-sm font-extrabold text-ink">כמה צריך להעביר היום</h2>
+        <ul className="flex flex-col gap-1.5 text-[13px]">
+          <li className="flex flex-wrap justify-between gap-2">
+            <span className="text-muted">דמי כניסה — שולמו {money(s.entryFeePaid)} מתוך {money(s.entryFeeTotal)}</span>
+            <span className="font-bold tabular-nums">{s.entryFeeRemaining > 0 ? `נשאר ${money(s.entryFeeRemaining)}` : "שולם במלואו"}</span>
+          </li>
+          <li className="flex flex-wrap justify-between gap-2">
+            <span className="text-muted">עלות פיתוח והוצאות — סה&quot;כ {money(s.costsTotal)}, שולם {money(s.costsPaid)}</span>
+            <span className="font-bold tabular-nums">
+              {s.costsRemaining > 0 ? `נשאר ${money(s.costsRemaining)}` : s.costsCredit > 0 ? `עודף ${money(s.costsCredit)}` : "מכוסה"}
+            </span>
+          </li>
+          <li className="mt-1 flex flex-wrap justify-between gap-2 border-t border-card-border pt-2 text-[14px]">
+            <span className="font-extrabold text-ink">סה&quot;כ להעברה</span>
+            <span className={`font-black tabular-nums ${s.totalDue > 0 ? "text-red-600" : "text-green-700"}`}>{money(s.totalDue)}</span>
+          </li>
+        </ul>
+      </section>
 
       <div className="rounded-card border border-card-border bg-white p-3 shadow-card">
         <div className="flex items-center justify-between text-[12px] font-bold text-muted">
@@ -149,21 +220,9 @@ export function InvestmentClient({
       </div>
 
       {isOwner && (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setDraft(blank("deposit", today))} className="flex items-center gap-1.5 rounded-lg bg-teal px-3 py-2 text-sm font-bold text-white hover:opacity-90">
-            <Plus className="h-4 w-4" /> העברה מהמשקיע
-          </button>
-          <button type="button" onClick={() => setDraft(blank("expense", today))} className="flex items-center gap-1.5 rounded-lg border border-card-border bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#f4f6f9]">
-            <Plus className="h-4 w-4" /> הוצאה
-          </button>
-          <button type="button" onClick={() => setDraft(blank("income", today))} className="flex items-center gap-1.5 rounded-lg border border-card-border bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#f4f6f9]">
-            <Plus className="h-4 w-4" /> הכנסה
-          </button>
-          <button type="button" onClick={() => setDraft(blank("profit_payout", today))} className="flex items-center gap-1.5 rounded-lg border border-card-border bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#f4f6f9]">
-            <Plus className="h-4 w-4" /> תשלום רווחים למשקיע
-          </button>
-          <button type="button" onClick={() => setDraft(blank("principal_return", today))} className="flex items-center gap-1.5 rounded-lg border border-card-border bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#f4f6f9]">
-            <Plus className="h-4 w-4" /> החזר קרן
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setDraft(blank("deposit", today, s.entryFeeRemaining > 0 ? "entry_fee" : "costs"))} className="flex items-center gap-1.5 rounded-lg bg-teal px-3 py-2 text-sm font-bold text-white hover:opacity-90">
+            <Plus className="h-4 w-4" /> הוספת פעילות
           </button>
         </div>
       )}
@@ -206,13 +265,21 @@ export function InvestmentClient({
                   </td>
                   <td className={TD}>
                     {e.description}
+                    {e.source === "recurring" && (
+                      <span className="mr-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">חודשית קבועה</span>
+                    )}
                     {e.note && <div className="text-[11px] text-muted">{e.note}</div>}
                   </td>
                   <td className={`${TD} text-muted`}>
-                    {e.kind === "expense" ? `${e.category ?? "אחר"} · ${e.expenseType === "operating" ? "שוטפת" : "הקמה/פיתוח"}` : ""}
+                    {e.kind === "expense"
+                      ? `${e.category ?? "אחר"} · ${e.expenseType === "operating" ? "שוטפת" : "הקמה/פיתוח"}`
+                      : e.kind === "deposit" && e.purpose
+                        ? e.purpose === "entry_fee" ? "דמי כניסה" : "עלויות פיתוח והוצאות"
+                        : ""}
                   </td>
                   <td className={`${TD} whitespace-nowrap font-bold tabular-nums`}>{money(e.amount)}</td>
-                  {isOwner && (
+                  {isOwner && e.source === "recurring" && <td className={`${TD} text-[11px] text-muted`}>נערך מ&quot;הוצאות חודשיות&quot;</td>}
+                  {isOwner && e.source !== "recurring" && (
                     <td className={`${TD} whitespace-nowrap`}>
                       <button
                         type="button"
@@ -223,10 +290,12 @@ export function InvestmentClient({
                             id: e.id,
                             kind: e.kind,
                             date: e.date,
+                            endDate: "",
                             amount: String(e.amount),
                             description: e.description,
                             category: e.category ?? EXPENSE_CATEGORIES[0],
                             expenseType: e.expenseType ?? "capital",
+                            purpose: e.purpose ?? "entry_fee",
                             note: e.note ?? "",
                           })
                         }
@@ -244,6 +313,91 @@ export function InvestmentClient({
           </table>
         </div>
       </section>
+
+      <section className="rounded-card border border-card-border bg-white shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-card-border px-4 py-3">
+          <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
+            <Repeat className="h-4 w-4" /> הוצאות חודשיות קבועות
+          </h2>
+          <span className="text-[12px] text-muted">סה&quot;כ לחודש: <b className="text-ink">{money(monthlyRecurring)}</b></span>
+        </div>
+        {recurring.length === 0 ? (
+          <p className="px-4 py-5 text-center text-sm text-muted">
+            אין הוצאות קבועות. {isOwner ? 'הוסף דרך "הוספת פעילות" ← "הוצאה חודשית קבועה" — נרשמת פעם אחת ונצברת כל חודש.' : ""}
+          </p>
+        ) : (
+          <ul className="divide-y divide-card-border/60">
+            {recurring.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px]">
+                <div>
+                  <span className="font-bold text-ink">{r.name}</span>
+                  <span className="mr-2 text-muted">
+                    {r.category ?? "אחר"} · {r.expenseType === "operating" ? "שוטפת" : "הקמה/פיתוח"} · מ-{dmy(r.startDate)}
+                    {r.endDate ? ` עד ${dmy(r.endDate)}` : ""}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="font-bold tabular-nums">{money(r.amount)} לחודש</span>
+                  {isOwner && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="עריכה"
+                        className="text-muted hover:text-ink"
+                        onClick={() =>
+                          setDraft({
+                            id: r.id,
+                            kind: "recurring",
+                            date: r.startDate,
+                            endDate: r.endDate ?? "",
+                            amount: String(r.amount),
+                            description: r.name,
+                            category: r.category ?? EXPENSE_CATEGORIES[0],
+                            expenseType: r.expenseType ?? "capital",
+                            purpose: "entry_fee",
+                            note: r.note ?? "",
+                          })
+                        }
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button type="button" aria-label="מחיקה" className="text-muted hover:text-red-600" onClick={() => removeRecurring(r)}>
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {isOwner && (
+        <section className="flex flex-col gap-2 rounded-card border border-card-border bg-white p-4 shadow-card">
+          <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
+            <Mail className="h-4 w-4" /> דוח ליצחק ברון
+          </h2>
+          <p className="text-[12.5px] text-muted">
+            דוח מפורט במייל: כל ההעברות, ההוצאות (כולל הקבועות), ההכנסות, התשלומים וההתחשבנות החודשית — הכול עד היום.
+            {lastReport && ` נשלח לאחרונה ב-${new Date(lastReport.sentAt).toLocaleString("he-IL")} אל ${lastReport.to}.`}
+          </p>
+          {mailer.error && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">{mailer.error}</p>}
+          {!mailer.error && mailer.sandbox && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+              שליחת המיילים עדיין במצב בדיקה (לא הוגדר REPORT_FROM_EMAIL), ולכן המייל יגיע רק לכתובת שאיתה נפתח חשבון Resend — לא ליצחק.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={isPending} onClick={() => sendReport("investor")} className="rounded-lg bg-teal px-4 py-2 text-sm font-bold text-white disabled:opacity-60">
+              לחץ כאן לשליחת דוח
+            </button>
+            <button type="button" disabled={isPending} onClick={() => sendReport("me")} className="rounded-lg border border-card-border bg-white px-3 py-2 text-sm font-bold text-ink hover:bg-[#f4f6f9] disabled:opacity-60">
+              שליחה אליי לבדיקה
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="rounded-card border border-card-border bg-white shadow-card">
         <h2 className="border-b border-card-border px-4 py-3 text-sm font-extrabold text-ink">התחשבנות חודשית</h2>
@@ -308,31 +462,36 @@ export function InvestmentClient({
       </section>
 
       {draft && (
-        <Modal title={`${draft.id ? "עריכת" : "הוספת"} ${KIND_LABELS[draft.kind]}`} onClose={() => setDraft(null)}>
+        <Modal title={draft.id ? `עריכת ${DRAFT_KIND_LABELS[draft.kind]}` : "הוספת פעילות"} onClose={() => setDraft(null)}>
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-3">
               <label>
-                <span className={LABEL}>תאריך</span>
+                <span className={LABEL}>{draft.kind === "recurring" ? "מתחיל בתאריך" : "תאריך"}</span>
                 <input type="date" className={FIELD} value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
               </label>
               <label>
-                <span className={LABEL}>סכום ב-₪</span>
+                <span className={LABEL}>{draft.kind === "recurring" ? "סכום לחודש ב-₪" : "סכום ב-₪"}</span>
                 <input type="number" min={0} step="0.01" className={FIELD} value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />
               </label>
             </div>
             <label>
               <span className={LABEL}>סוג</span>
-              <select className={FIELD} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as InvestmentEntryKind })}>
-                {(Object.keys(KIND_LABELS) as InvestmentEntryKind[]).map((k) => (
-                  <option key={k} value={k}>{KIND_LABELS[k]}</option>
+              <select
+                className={FIELD}
+                value={draft.kind}
+                disabled={Boolean(draft.id)}
+                onChange={(e) => setDraft({ ...draft, kind: e.target.value as DraftKind })}
+              >
+                {(Object.keys(DRAFT_KIND_LABELS) as DraftKind[]).map((k) => (
+                  <option key={k} value={k}>{DRAFT_KIND_LABELS[k]}</option>
                 ))}
               </select>
             </label>
             <label>
-              <span className={LABEL}>תיאור</span>
+              <span className={LABEL}>{draft.kind === "recurring" ? "שם ההוצאה" : "תיאור"}</span>
               <input className={FIELD} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="למשל: העברה ראשונה בחתימה / משכורת מפתחת נובמבר" />
             </label>
-            {draft.kind === "expense" && (
+            {(draft.kind === "expense" || draft.kind === "recurring") && (
               <div className="grid grid-cols-2 gap-3">
                 <label>
                   <span className={LABEL}>קטגוריה</span>
@@ -350,6 +509,24 @@ export function InvestmentClient({
                   </select>
                 </label>
               </div>
+            )}
+            {draft.kind === "deposit" && (
+              <label>
+                <span className={LABEL}>ההעברה מיועדת ל</span>
+                <select className={FIELD} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value as Draft["purpose"] })}>
+                  <option value="entry_fee">דמי כניסה (80,000 ₪)</option>
+                  <option value="costs">עלויות פיתוח והוצאות</option>
+                </select>
+              </label>
+            )}
+            {draft.kind === "recurring" && (
+              <label>
+                <span className={LABEL}>תאריך סיום (רשות)</span>
+                <input type="date" className={FIELD} value={draft.endDate} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} />
+                <span className="mt-1 block text-[11px] text-muted">
+                  נרשמת פעם אחת ונצברת כל חודש באותו יום בחודש. שינוי סכום משנה גם את החודשים שכבר נצברו — לעדכון מחיר מהיום, הגדר תאריך סיום וצור הוצאה חדשה.
+                </span>
+              </label>
             )}
             <label>
               <span className={LABEL}>הערה (רשות)</span>

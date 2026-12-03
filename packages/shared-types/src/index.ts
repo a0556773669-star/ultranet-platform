@@ -2229,9 +2229,35 @@ export interface InvestmentEntry {
   description: string;
   category?: string;
   expenseType?: "capital" | "operating";
+  /**
+   * רק ב-`deposit`: למה ההעברה מיועדת — `entry_fee` דמי כניסה (80,000 ₪) או `costs` עלות פיתוח והוצאות.
+   * חסר = נכנס קודם לדמי הכניסה ורק מה שעודף עליהם נחשב עלויות.
+   */
+  purpose?: "entry_fee" | "costs";
   note?: string;
-  source?: "manual" | "import";
+  /** `recurring` = שורה וירטואלית שנגזרת מ-`InvestmentRecurringExpense` ולא נשמרת ב-Firestore */
+  source?: "manual" | "import" | "recurring";
   sourceRef?: string;
+  recurringId?: string;
   createdAt: string;
   createdBy?: string;
+}
+
+/**
+ * collection: `n_investment_recurring` — הוצאה חודשית קבועה בטאב ההשקעה. נרשמת פעם אחת; נצברת
+ * כהוצאה אחת לכל חודש מ-`startDate` (באותו יום בחודש, מתוקן לאורך החודש) ועד `endDate` או היום,
+ * המוקדם. הסמנטיקה כמו `FixedExpense` של סניף. השורות החודשיות לא נשמרות — נגזרות בכל קריאה.
+ */
+export interface InvestmentRecurringExpense {
+  id: string;
+  name: string;
+  amount: number;
+  /** YYYY-MM-DD */
+  startDate: string;
+  /** YYYY-MM-DD, רשות — מהחודש הבא אחריו ההוצאה כבר לא נצברת */
+  endDate?: string;
+  category?: string;
+  expenseType?: "capital" | "operating";
+  note?: string;
+  createdAt: string;
 }

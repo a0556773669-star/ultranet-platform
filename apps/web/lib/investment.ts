@@ -12,16 +12,22 @@
  *   - רווח חודשי שלילי לא מקטין את חלק המשקיע ולא נצבר (אין בהסכם סעיף של העברת הפסד).
  *   - ה-9%/13% מחושבים על הקרן המשוקללת בזמן (כל הפקדה מרגע התאריך שלה), שנתי, בלי ריבית דריבית.
  */
-import type { InvestmentEntry, InvestmentEntryKind } from "@ultranet/shared-types";
+import type { InvestmentEntry, InvestmentEntryKind, InvestmentRecurringExpense } from "@ultranet/shared-types";
 
 export const INVESTMENT_COLLECTION = "n_investment_entries";
+export const INVESTMENT_RECURRING_COLLECTION = "n_investment_recurring";
+/** מסמך `report` — מתי נשלח הדוח האחרון ליצחק */
+export const INVESTMENT_META_COLLECTION = "n_investment_meta";
 
 export const INVESTMENT_TERMS = {
   investorName: "יצחק ברון",
+  investorEmail: "liit45800747@gmail.com",
   founderName: "יונה ארנטרוי",
   signedOn: "2026-11-11",
   cap: 200_000,
   initial: 80_000,
+  /** דמי כניסה — ההעברה הראשונה בחתימה; משלמים אותם לפני שמתחילים לכסות עלויות */
+  entryFee: 80_000,
   founderShare: 0.75,
   investorShare: 0.25,
   floorRate: 0.09,
@@ -58,6 +64,49 @@ export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function daysInMonth(month: string): number {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y!, m!, 0)).getUTCDate();
+}
+
+/**
+ * הופך הוצאות חודשיות קבועות לשורות הוצאה — אחת לכל חודש, ביום של `startDate` (מתוקן לאורך
+ * החודש), רק עד היום. הוצאה שתאריך הסיום שלה עבר לא נצברת אחריו. השורות וירטואליות: מזהה
+ * `rec:<id>:<YYYY-MM>`, לא נשמרות ב-Firestore, ולכן שינוי או מחיקה של ההוצאה הקבועה משפיעים מיד.
+ */
+export function expandRecurring(recurring: InvestmentRecurringExpense[], today: string): InvestmentEntry[] {
+  const out: InvestmentEntry[] = [];
+  for (const r of recurring) {
+    if (!isValidDate(r.startDate) || !(r.amount > 0)) continue;
+    const day = Number(r.startDate.slice(8, 10));
+    let [y, m] = r.startDate.slice(0, 7).split("-").map(Number) as [number, number];
+    for (let guard = 0; guard < 600; guard++) {
+      const month = `${y}-${String(m).padStart(2, "0")}`;
+      const date = `${month}-${String(Math.min(day, daysInMonth(month))).padStart(2, "0")}`;
+      if (date > today || (r.endDate && date > r.endDate)) break;
+      out.push({
+        id: `rec:${r.id}:${month}`,
+        kind: "expense",
+        date,
+        amount: r.amount,
+        description: r.name,
+        category: r.category,
+        expenseType: r.expenseType ?? "capital",
+        note: r.note,
+        source: "recurring",
+        recurringId: r.id,
+        createdAt: r.createdAt,
+      });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+  }
+  return out;
+}
+
 export function isValidDate(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 }
@@ -78,6 +127,17 @@ export interface InvestmentMonth {
 export interface InvestmentSummary {
   deposited: number;
   returnedPrincipal: number;
+  /** דמי כניסה: סכום, כמה שולם מהם וכמה נשאר */
+  entryFeeTotal: number;
+  entryFeePaid: number;
+  entryFeeRemaining: number;
+  /** עלות פיתוח והוצאות: סך ההוצאות, כמה מההעברות כיסה אותן, וכמה עוד חסר / עודף */
+  costsTotal: number;
+  costsPaid: number;
+  costsRemaining: number;
+  costsCredit: number;
+  /** כמה המשקיע צריך להעביר היום: דמי כניסה שנשארו + עלויות שלא כוסו */
+  totalDue: number;
   /** הקרן שעדיין אצל המיזם */
   principalOutstanding: number;
   capRemaining: number;
@@ -163,9 +223,27 @@ export function summarize(entries: InvestmentEntry[], today: string): Investment
   }
 
   const principalOutstanding = Math.max(0, deposited - returnedPrincipal);
+
+  // איך ההעברות מתחלקות בין דמי כניסה לעלויות: מה שסומן במפורש נשאר איפה שסומן; מה שלא סומן
+  // ממלא קודם את דמי הכניסה ורק מה שעודף עליהם מכסה עלויות.
+  const fee = INVESTMENT_TERMS.entryFee;
+  const explicitFee = sum("deposit", (e) => e.purpose === "entry_fee");
+  const unspecified = sum("deposit", (e) => !e.purpose);
+  const entryFeePaid = Math.min(fee, explicitFee + Math.min(unspecified, Math.max(0, fee - explicitFee)));
+  const costsPaid = deposited - entryFeePaid;
+  const entryFeeRemaining = fee - entryFeePaid;
+  const costsRemaining = Math.max(0, round2(expensesTotal - costsPaid));
   return {
     deposited,
     returnedPrincipal,
+    entryFeeTotal: fee,
+    entryFeePaid,
+    entryFeeRemaining,
+    costsTotal: expensesTotal,
+    costsPaid,
+    costsRemaining,
+    costsCredit: Math.max(0, round2(costsPaid - expensesTotal)),
+    totalDue: round2(entryFeeRemaining + costsRemaining),
     principalOutstanding,
     capRemaining: Math.max(0, INVESTMENT_TERMS.cap - deposited),
     capUsedPct: Math.min(100, (deposited / INVESTMENT_TERMS.cap) * 100),
