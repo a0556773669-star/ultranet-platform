@@ -1,0 +1,35 @@
+/* ערכת נושא שמרנית: סריף קלאסי, טקסט שחור, צבע מינימלי */
+body{ font-family:'FRL','Frank Ruhl Libre',serif; font-size:11.2pt; line-height:1.62; color:#111; }
+strong{ color:#000; font-weight:700; }
+.ltr{ font-family:'FRL',serif; font-weight:500; }
+h1.chapter{ background:none !important; color:#000; border-radius:0; padding:0 0 4mm; margin:0 0 8mm; border-bottom:.5mm solid #000; display:block; position:relative; font-size:27pt; font-weight:900; overflow:visible; }
+h1.chapter::after{ display:none; }
+h1.chapter .ico{ display:none; }
+h1.chapter .num{ display:block; font-size:12pt; font-weight:700; color:var(--teal-dark); letter-spacing:.6mm; margin-bottom:2mm; }
+h1.chapter .num::before{ content:"פרק "; }
+h1.chapter .ttl small{ font-size:12.5pt; font-weight:400; font-style:italic; color:#444; opacity:1; margin-top:2mm; }
+h1.chapter::before{ content:""; position:absolute; bottom:-1.8mm; right:0; width:30mm; height:1.1mm; background:var(--teal); }
+h2{ color:#000; border-right:none; padding-right:0; font-size:15.5pt; font-weight:700; border-bottom:.25mm solid #999; padding-bottom:1mm; margin:7mm 0 3mm; }
+h2::before{ content:"◆ "; color:var(--teal); font-size:9pt; vertical-align:middle; }
+h3{ font-weight:700; }
+li::marker{ color:var(--teal-dark); }
+.box{ background:#fff !important; color:#111 !important; border:.25mm solid #888; border-right:1.2mm solid var(--teal); border-radius:1mm; }
+.box .bt{ color:#000 !important; font-weight:700; }
+.box.ex{ border-right-color:#444; background:#f7f7f5 !important; }
+.box.warn{ border-right-color:var(--purple); background:#fff !important; }
+.box.warn strong{ color:#000; }
+.box.sum{ background:#f4f9f8 !important; }
+table{ border:.25mm solid #222; border-radius:0; font-size:9.8pt; }
+th{ background:#eef5f3; color:#000; font-weight:700; border-bottom:.4mm solid #000; }
+td{ border-top:.2mm solid #bbb; }
+tr:nth-child(even) td{ background:#fff; }
+td:first-child{ color:#000; }
+.card{ border:.25mm solid #888; border-top:.25mm solid #888; border-radius:1mm; }
+.card h4,.card.p h4{ color:#000; border-bottom:.5mm solid var(--teal); display:inline-block; padding-bottom:.4mm; }
+.toc-title{ color:#000; font-weight:900; }
+.toc-num,.toc-num.alt{ background:none; color:var(--teal-dark); font-size:14pt; border:.3mm solid var(--teal); border-radius:50%; }
+.toc-row{ border-bottom:.2mm dotted #777; }
+.toc-dots{ color:#000; }
+.kv b{ color:#000; }
+.fig .cap{ font-style:italic; }
+.toc-num{ background:none !important; }

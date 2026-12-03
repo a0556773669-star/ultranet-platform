@@ -10,7 +10,10 @@ from pypdf import PdfReader, PdfWriter
 
 HERE = Path(__file__).parent
 FONTS = Path(os.environ.get("HEEBO_DIR", "/tmp/heebo/package/files"))
-OUT = HERE / "Ultranet-PC-Guide.pdf"
+THEME = os.environ.get("THEME", "modern")   # modern | classic
+CLASSIC = THEME == "classic"
+FRL = Path(os.environ.get("FRL_DIR", "/tmp/frl/package/files"))
+OUT = HERE / ("Ultranet-PC-Guide-Classic.pdf" if CLASSIC else "Ultranet-PC-Guide.pdf")
 
 SITE = ""       # כתובת אתר / דף נחיתה. ריק = לא מוצג בשום מקום
 PHONE = ""      # אפשר למלא טלפון / כתובת, יופיעו בעמוד האחרון
@@ -54,6 +57,15 @@ ICONS = {
 }
 
 def font_css():
+    if CLASSIC:
+        out = []
+        for subset, rng in (("hebrew","U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F"),
+                            ("latin","U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD")):
+            for w, src in ((400,400),(500,500),(600,700),(700,700),(800,900),(900,900)):
+                f = FRL / f"frank-ruhl-libre-{subset}-{src}-normal.woff2"
+                b64 = base64.b64encode(f.read_bytes()).decode()
+                out.append(f"@font-face{{font-family:'FRL';font-weight:{w};font-style:normal;src:url(data:font/woff2;base64,{b64}) format('woff2');unicode-range:{rng};}}")
+        return "\n".join(out)
     css = []
     for subset, weights in (("hebrew", (400, 700, 900)), ("latin", (400, 700, 900))):
         rng = ("U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F" if subset == "hebrew"
@@ -61,12 +73,9 @@ def font_css():
         for w in weights:
             f = FONTS / f"heebo-{subset}-{w}-normal.woff2"
             b64 = base64.b64encode(f.read_bytes()).decode()
-            css.append(f"@font-face{{font-family:'Heebo';font-weight:{w};font-style:normal;"
-                       f"src:url(data:font/woff2;base64,{b64}) format('woff2');unicode-range:{rng};}}")
-            if w == 700:  # 500/800 -> map to nearest weights
-                css.append(f"@font-face{{font-family:'Heebo';font-weight:500;font-style:normal;"
-                           f"src:url(data:font/woff2;base64,{b64}) format('woff2');unicode-range:{rng};}}")
-                css.append(f"@font-face{{font-family:'Heebo';font-weight:800;font-style:normal;"
+            ws = (w, 500, 800) if w == 700 else (w,)
+            for ww in ws:
+                css.append(f"@font-face{{font-family:'Heebo';font-weight:{ww};font-style:normal;"
                            f"src:url(data:font/woff2;base64,{b64}) format('woff2');unicode-range:{rng};}}")
     return "\n".join(css)
 
@@ -98,9 +107,35 @@ def body_html(pages):
         contact = f'<div style="margin-top:5mm;color:var(--ink);font-weight:700;font-size:11pt">{bits}</div>'
     s = s.replace("{{CONTACT}}", contact)
     css = (HERE / "style.css").read_text(encoding="utf-8")
+    if CLASSIC:
+        css += "\n" + (HERE / "style_classic.css").read_text(encoding="utf-8")
     return f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>המדריך המלא להבנת המחשב | אולטרנט</title><style>{font_css()}\n{css}</style></head><body>{s}</body></html>'
 
+def cover_classic():
+    logo = base64.b64encode((HERE / "logo.png").read_bytes()).decode()
+    return f'''<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><style>{font_css()}
+@page{{size:A4;margin:0}} *{{box-sizing:border-box}} html,body{{margin:0}} html{{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.cover{{width:210mm;height:297mm;position:relative;background:#fbfaf6;font-family:'FRL',serif;color:#000;direction:rtl;text-align:center}}
+.frame{{position:absolute;inset:12mm;border:.6mm solid #000}}
+.frame2{{position:absolute;inset:15mm;border:.25mm solid #1a8a76}}
+.logo{{position:absolute;top:32mm;left:0;right:0}} .logo img{{width:40mm;height:40mm;border:.25mm solid #999;background:#fff}}
+.kick{{position:absolute;top:92mm;left:0;right:0;font-size:13pt;letter-spacing:1mm;color:#0f6e56;font-weight:700}}
+h1{{position:absolute;top:104mm;left:20mm;right:20mm;margin:0;font-size:50pt;line-height:1.15;font-weight:900}}
+.rule{{position:absolute;top:158mm;left:85mm;right:85mm;height:1.1mm;background:#1a8a76}}
+.sub{{position:absolute;top:168mm;left:32mm;right:32mm;font-size:16pt;line-height:1.6;font-style:italic;color:#333}}
+.bot{{position:absolute;bottom:30mm;left:0;right:0;font-size:12pt}} .bot b{{display:block;font-size:19pt;font-weight:900;margin-bottom:1.5mm}}
+.ed{{position:absolute;bottom:22mm;left:0;right:0;font-size:10pt;color:#666;letter-spacing:.5mm}}
+</style></head><body><div class="cover"><div class="frame"></div><div class="frame2"></div>
+<div class="logo"><img src="data:image/png;base64,{logo}"></div>
+<div class="kick">מדריך מקצועי · מהדורת 2026</div>
+<h1>המדריך המלא<br>להבנת המחשב</h1><div class="rule"></div>
+<div class="sub">כל רכיב, כל תפקיד, כל החלטה. ממעבד ועד ספק כוח, מנייח לנייד, ועד המלצות קנייה לכל שימוש.</div>
+<div class="bot"><b>אולטרנט</b>הידע שמאחורי הקנייה הנכונה</div>
+</div></body></html>'''
+
 def cover_html():
+    if CLASSIC:
+        return cover_classic()
     logo = base64.b64encode((HERE / "logo.png").read_bytes()).decode()
     css = font_css()
     return f'''<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><style>{css}
@@ -146,7 +181,7 @@ h1 .hl{{color:#22b09a}}
 <div class="bottom"><div class="free">אולטרנט<small>הידע שמאחורי הקנייה הנכונה</small></div><div class="site">{SITE}</div></div>
 </div></body></html>'''
 
-FOOTER = ('<div style="width:100%;font-family:Arial,sans-serif;font-size:8px;color:#5a6a7e;padding:0 17mm;'
+FOOTER = ('<div style="width:100%;font-family:Arial,sans-serif;font-size:8px;color:#333;padding:0 17mm;'
           'display:flex;justify-content:space-between;direction:rtl;-webkit-print-color-adjust:exact;">'
           '<span style="border-top:1px solid #1a8a76;padding-top:3px;flex:1;">אולטרנט | המדריך המלא להבנת המחשב</span>'
           '<span style="border-top:1px solid #1a8a76;padding-top:3px;width:20mm;text-align:left;color:#0f6e56;font-weight:bold;">'
