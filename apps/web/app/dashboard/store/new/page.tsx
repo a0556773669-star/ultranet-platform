@@ -4,16 +4,30 @@ import { getAdminFirestore } from "@/lib/firebase-admin";
 import { StoreTabs } from "../store-tabs";
 import { advisorConfigured } from "@/lib/store-advisor";
 import { RequestWizard } from "./request-wizard";
+import { ChatAdvisor } from "./chat-advisor";
 
-export default async function NewStoreRequestPage() {
+/** פעולות ה-AI (שיחה/חיפוש ברשת) יכולות לעבור 10 שניות - ללא זה Vercel חותך אותן. */
+export const maxDuration = 60;
+
+export default async function NewStoreRequestPage({
+  searchParams,
+}: {
+  searchParams: { form?: string };
+}) {
   await requireModuleAccess("store");
   const scope = await currentModuleScope("store");
-  const snap = await getAdminFirestore().collection("n_branches").get();
-  const branches = snap.docs
-    .map((d) => ({ id: d.id, name: String((d.data() as { name?: string }).name ?? ""), deleted: Boolean((d.data() as { deleted?: boolean }).deleted) }))
-    .filter((b) => !b.deleted && b.name && (scope?.isOwner || scope?.allows(b.id)))
-    .sort((a, b) => a.name.localeCompare(b.name, "he"))
-    .map(({ id, name }) => ({ id, name }));
+  // הסניף נקבע אוטומטית לפי המשתמש; כאן רק התווית שמוצגת בכותרת הצ'אט
+  let branchLabel = "הנהלה";
+  if (scope && !scope.isOwner) {
+    const id = scope.branchId ?? scope.branchIds[0];
+    const doc = id
+      ? await getAdminFirestore().collection("n_branches").doc(id).get()
+      : null;
+    branchLabel = id
+      ? String((doc?.data() as { name?: string } | undefined)?.name ?? "") ||
+        "סניף"
+      : "ללא סניף משויך";
+  }
 
   return (
     <div>
@@ -22,7 +36,11 @@ export default async function NewStoreRequestPage() {
         התאמת מחשב ללקוח
       </h1>
       <StoreTabs isOwner={Boolean(scope?.isOwner)} />
-      <RequestWizard branches={branches} aiEnabled={advisorConfigured()} />
+      {advisorConfigured() && searchParams.form !== "1" ? (
+        <ChatAdvisor branchLabel={branchLabel} />
+      ) : (
+        <RequestWizard />
+      )}
     </div>
   );
 }

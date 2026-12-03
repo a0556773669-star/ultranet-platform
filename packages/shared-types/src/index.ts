@@ -133,7 +133,6 @@ export type PermissionKey =
   | "accounting"
   | "tasks"
   | "charging"
-  | "shop"
   | "store"
   | "duxus"
   | "investment";
@@ -960,77 +959,6 @@ export interface BranchTransfer {
   receiptIssued?: boolean;
 }
 
-// --- חנות AI (עוזר קניה חכם למחשבים בהתאמה אישית) ---
-
-export type ShopUseCase = "torah" | "office" | "graphics" | "video" | "gaming" | "programming" | "general";
-
-export type ShopTier = "minimal" | "recommended" | "extreme";
-
-/** collection: n_shop_catalog - מחשבים אמיתיים למכירה, ממולאים ידנית ע"י הבעלים.
- *  כל עוד לא הוזן פריט תואם, מנוע ההמלצות (`apps/web/lib/shop-recommender.ts`) נופל חזרה
- *  למפרט גנרי לפי תחום/רמת עומס, בלי מחיר סופי. */
-export interface ShopComputerConfig {
-  id: string;
-  name: string;
-  tier: ShopTier;
-  useCases: ShopUseCase[];
-  /** רמת העומס המינימלית (1-5) שהתצורה הזו מכסה בנוחות */
-  minLoadLevel: number;
-  cpu: string;
-  ram: string;
-  storage: string;
-  gpu?: string;
-  extras?: string;
-  /** ריק = "יימסר בהצעת מחיר" */
-  priceILS?: number;
-  notes?: string;
-  active: boolean;
-}
-
-export type ShopAddonType = "bag" | "mouse" | "keyboard" | "flashdrive" | "other";
-
-/** collection: n_shop_addons - ציוד נלווה שניתן להוסיף להצעת המחיר (תיק, עכבר, מקלדת, דיסק און קי וכד') */
-export interface ShopAddon {
-  id: string;
-  name: string;
-  type: ShopAddonType;
-  /** ריק = "יימסר בהצעת מחיר" */
-  priceILS?: number;
-  active: boolean;
-}
-
-export type ShopLeadStatus = "new" | "contacted" | "closed";
-
-/** תמצית תצורה מומלצת אחת כפי שהוצגה ללקוח בזמן השיחה - נשמרת קפואה על הליד/בהצעת המחיר
- *  גם אם הקטלוג ישתנה אחר כך */
-export interface ShopRecommendedOption {
-  tier: ShopTier;
-  title: string;
-  specsSummary: string;
-  reason: string;
-  priceILS?: number;
-  catalogId?: string;
-}
-
-/** collection: n_shop_leads - פניות שהתקבלו מהצ'אטבוט הציבורי (`/shop`) */
-export interface ShopLead {
-  id: string;
-  createdAt: string; // ISO
-  useCase: ShopUseCase;
-  useCaseLabel: string;
-  loadLevel: number;
-  description: string;
-  answers: { question: string; answer: string }[];
-  recommendedOptions: ShopRecommendedOption[];
-  selectedTier?: ShopTier;
-  selectedAddonNames?: string[];
-  contactName?: string;
-  contactEmail: string;
-  contactPhone: string;
-  status: ShopLeadStatus;
-  notes?: string;
-}
-
 // --- חנות סניפים (התאמת מחשב ללקוח, מנהל הסניף -> הבעלים/מזכירה) ---
 
 export type StoreDeviceKind = "laptop" | "desktop";
@@ -1062,8 +990,16 @@ export interface StoreSpec {
   touch?: boolean;
   /** דור מעבד מינימלי (למשל 12); חסר = הדורות הרגילים של העסק */
   minGeneration?: number;
-  /** נייח בלבד: ציוד נלווה שהלקוח רוצה (מסך/מקלדת/עכבר/רמקולים) */
+  /** ציוד נלווה שהלקוח רוצה (מסך/מקלדת/עכבר/סטיק/רמקולים/תיק) - בנייד ובנייח */
   extras?: string[];
+  /** נייח: גודל המסך באינצ'ים וביקש מיוחד (מגן עיניים, מט וכו') - כשיש "מסך" ב-extras */
+  monitorInches?: number;
+  monitorNote?: string;
+  /** מקלדת/עכבר: true = אלחוטיים, false = חוטיים */
+  wireless?: boolean;
+  /** נייד: תיק. `bagInches` = גודל המחשב שהתיק מיועד לו; `bagNote` = בקשה ספציפית (דגם/סוג). חסר = אין תיק */
+  bagInches?: number;
+  bagNote?: string;
 }
 
 /** אפשרות אחת שהבעלים/המזכירה מחזירים לסניף. מחירי השוק אינם מחיר סופי - ראו `lib/store-pricing.ts`. */
@@ -1071,6 +1007,10 @@ export interface StoreRequestOption {
   label: string;
   /** "as_requested" = בדיוק מה שהלקוח ביקש · "upgrade" = מחשב טיפה טוב יותר */
   kind: "as_requested" | "upgrade";
+  /** "ai" = הצעה אוטומטית מהצ'אט (לפי המחירון), "owner" = נקבעה ע"י הבעלים */
+  source?: "ai" | "owner";
+  /** פירוט האביזרים באפשרות (צ'אט) */
+  accessoriesText?: string;
   specText: string;
   /** הסבר למנהל הסניף במה האפשרות הזו טובה יותר (לשדרוג) */
   whyBetter?: string;
@@ -1094,6 +1034,7 @@ export type StoreCommissionCategory = "laptop" | "desktop" | "accessory";
  *  `fixed` = סכום קבוע בשקלים לעסקה · `percent` = אחוז מהמחיר הסופי של אותה קטגוריה. */
 export interface StoreCommissionRule {
   id: StoreCommissionCategory;
+  /** `fixed` בקטגוריית `accessory` = סכום **לכל אביזר** (סטיק, מקלדת, עכבר, מסך...) */
   kind: "fixed" | "percent";
   value: number;
 }
@@ -1103,6 +1044,10 @@ export interface StoreCommissionRule {
 export interface StoreCollection {
   by: "branch" | "owner";
   method?: "cash" | "card" | "transfer";
+  /** שולם אונליין דרך נדרים פלוס באתר (`StoreRequest.payment`). כשהכסף נכנס לחשבון של הבעלים (מסלול גלובלי) - `by: "owner"` */
+  online?: boolean;
+  /** `by: "owner"` + `online`: הסניף זכאי לעמלה (המכירה שלו) והבעלים חייב לו אותה; בלי זה - אין עמלה כשהבעלים גובה */
+  commissionToBranch?: boolean;
   /** הסכום שנגבה בפועל - ברירת המחדל: המחיר הסופי של העסקה */
   amountILS: number;
   at: string; // ISO
@@ -1119,6 +1064,63 @@ export interface StoreGlossaryTerm {
   active: boolean;
 }
 
+/**
+ * מחירון שוק פנימי לחנות סניפים - מסמך יחיד `n_store_settings/price_guide`, כולו ב-₪ **מחיר שוק נמוך** (בלי מרווח).
+ * הבסיס הוא מחשב ייחוס: 8GB זיכרון, 256GB אחסון, מסך 15.6 בלי מגע (בנייח: המחשב בלבד, בלי מסך).
+ * מהמחירון נגזר טווח הערכה בצ'אט הסניפים: מחיר שוק + מרווח (`lib/store-pricing.ts`).
+ * שדה חסר = אין הערכה לפריט (הצ'אט יגיד שהמחיר יימסר אחרי בדיקה).
+ */
+export interface StorePriceGuide {
+  laptopBase: Partial<Record<StoreCpuTier, number>>;
+  desktopBase: Partial<Record<StoreCpuTier, number>>;
+  /** תוספת מעל 8GB: מפתח = גודל הזיכרון */
+  ramAdd: Partial<Record<"16" | "32", number>>;
+  /** תוספת מעל 256GB: מפתח = גודל האחסון ב-GB */
+  storageAdd: Partial<Record<"512" | "1000" | "2000", number>>;
+  touchAdd?: number;
+  screen17Add?: number;
+  /** מחיר שוק נמוך לאביזרים: monitor, keyboardMouse, keyboard, mouse, stick, speakers */
+  accessoriesLow: Partial<Record<string, number>>;
+  /** מחיר שוק נמוך **מדויק** לתצורות נפוצות (מפתח = `specKey`) - גובר על חישוב הבסיס+תוספות כשיש התאמה מלאה */
+  specPrices?: Record<string, number>;
+  note?: string;
+  updatedAt?: string;
+}
+
+/** collection: n_store_faq - שאלות חוזרות שהיועץ עונה עליהן בלי לפנות למודל (בלי עלות).
+ *  `approved: false` = נלמדה אוטומטית מתשובת היועץ וממתינה לאישור הבעלים - עד אז היא לא משמשת לתשובה ישירה. */
+export interface StoreFaqEntry {
+  id: string;
+  question: string;
+  answer: string;
+  keywords: string[];
+  approved: boolean;
+  source: "owner" | "ai";
+  hits: number;
+  createdAt: string; // ISO
+}
+
+/** מוצר שנמצא בחנות ישראלית (קישור אמיתי מתוצאות החיפוש) */
+export interface StoreListing {
+  store: string;
+  title: string;
+  priceILS: number;
+  url: string;
+  /** true = המחיר אומת מול דף המוצר; false = האתר חוסם בדיקה אוטומטית והמחיר מהחיפוש בלבד (ייתכן ללא מע"מ) */
+  verified?: boolean;
+}
+
+export interface StorePayment {
+  provider: "nedarim_plus";
+  amountILS: number;
+  /** מזהה העסקה בנדרים פלוס */
+  transactionId: string;
+  routeId?: string;
+  paidAt: string; // ISO
+  /** נעשה במצב בדיקה (Sandbox) - לא חיוב אמיתי */
+  test?: boolean;
+}
+
 /** collection: n_store_requests - בקשת התאמת מחשב שמנהל סניף שלח מ-`/dashboard/store` */
 export interface StoreRequest {
   id: string;
@@ -1128,8 +1130,12 @@ export interface StoreRequest {
   branchId: string;
   branchName: string;
   mode: StoreRequestMode;
+  /** "chat" = נוצרה מצ'אט היועץ (עם הצעות אוטומטיות) · חסר/"form" = טופס */
+  createdVia?: "chat" | "form";
   customerName: string;
   customerPhone?: string;
+  /** מייל הלקוח (רשות) - נרשם ע"י הסניף */
+  customerEmail?: string;
   /** תקציב שהלקוח אמר (רשות) */
   budgetILS?: number;
   spec: StoreSpec;
@@ -1154,10 +1160,17 @@ export interface StoreRequest {
   accessoriesFinalILS?: number;
   /** הגבייה בסגירת העסקה */
   collection?: StoreCollection;
+  /** תשלום באשראי דרך נדרים פלוס (שלב הסגירה). **אף פעם לא פרטי כרטיס** - רק מזהה עסקה */
+  payment?: StorePayment;
+  /** איפה הכי זול להזמין את המחשב (מהחיפוש שנעשה כשהלקוח ביקש בדיקת מלאי) - לבעלים, למקרה שאין מלאי אצל היבואנים */
+  listings?: StoreListing[];
+  listingsAt?: string;
   /** העמלה שהסניף צבר על העסקה - נקבעת בסגירה לפי כללי העמלה, והבעלים רשאי לעדכן.
    *  נספרת רק כש-`collection.by === "branch"`. */
   commissionILS?: number;
   commissionNote?: string;
+  /** עמלה שהבעלים קבע לעסקה הזו לפני שליחת תשובת בדיקת המלאי - גוברת על כללי העמלה בסגירה. */
+  commissionOverrideILS?: number;
   stockNote?: string;
   stockConfirmedAt?: string;
   dealClosedAt?: string;

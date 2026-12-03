@@ -65,6 +65,13 @@ function OptionBlock({ prefix, title, defaultLabel, defaultSpec, defaultWhy, pre
   );
 }
 
+/** מקלדת ועכבר שנבחרו שניהם מתומחרים כסט אחד; אחד מהם בלבד נשאר כפריט בודד (ולא נספר כשניים בעמלה). */
+function accessoryNames(extras: string[]): string[] {
+  const both = extras.includes("מקלדת") && extras.includes("עכבר");
+  const rest = extras.filter((e) => !(both && (e === "מקלדת" || e === "עכבר")));
+  return (both ? ["מקלדת ועכבר", ...rest] : rest).slice(0, 4);
+}
+
 function AccessoryBlock({ index, name }: { index: number; name: string }) {
   const [low, setLow] = useState("");
   const [from, setFrom] = useState("");
@@ -114,14 +121,19 @@ export function RespondForm({ id, requestedSpecText, upgradeSpecText, upgradeWhy
     setError("");
     setAiPending(true);
     try {
-      const d = await aiMarketDraftAction(id);
+      const res = await aiMarketDraftAction(id);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      const d = res.data;
       if (d.lowAverageILS) setAiLow(String(d.lowAverageILS));
       setAiInfo(
         [d.stores.map((x) => `${x.store}: ${x.priceILS.toLocaleString("he-IL")} ₪`).join(" · "), d.upgradeNote].filter(Boolean).join("\n") ||
           "לא נמצאו מחירים אמינים - מלאו ידנית",
       );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "שגיאה בהכנה האוטומטית");
+    } catch {
+      setError("ההכנה האוטומטית לא הסתיימה (ייתכן שארכה מדי). נסו שוב.");
     } finally {
       setAiPending(false);
     }
@@ -144,10 +156,14 @@ export function RespondForm({ id, requestedSpecText, upgradeSpecText, upgradeWhy
         startTransition(async () => {
           setError("");
           try {
-            await respondStoreRequestAction(id, formData);
+            const res = await respondStoreRequestAction(id, formData);
+            if (!res.ok) {
+              setError(res.error);
+              return;
+            }
             router.refresh();
-          } catch (e) {
-            setError(e instanceof Error ? e.message : "שגיאה בשמירה");
+          } catch {
+            setError("אירעה שגיאה בחיבור לשרת. נסו שוב.");
           }
         })
       }
@@ -178,10 +194,10 @@ export function RespondForm({ id, requestedSpecText, upgradeSpecText, upgradeWhy
       <OptionBlock prefix="opt1" title="אפשרות 2 - טיפה יותר טוב (רשות)" defaultLabel={upgradeSpecText ? "שדרוג מומלץ" : ""} defaultSpec={upgradeSpecText} defaultWhy={upgradeWhy} />
       <OptionBlock prefix="opt2" title="אפשרות 3 (רשות)" defaultLabel="" defaultSpec="" />
 
-      {isDesktop ? (
+      {isDesktop || extras.length > 0 ? (
         <fieldset className="flex flex-col gap-2 rounded-lg border border-card-border p-3">
-          <legend className="px-1 text-xs font-bold text-ink">ציוד נלווה (מרווח: מסך 100-200, מקלדת ועכבר 30-80)</legend>
-          {Array.from(new Set([...extras.map((e) => (e === "מקלדת" || e === "עכבר" ? "מקלדת ועכבר" : e))])).slice(0, 4).map((name, i) => (
+          <legend className="px-1 text-xs font-bold text-ink">ציוד נלווה (מרווח: מסך 100-200, מקלדת ועכבר 30-80, סטיק 30-80)</legend>
+          {accessoryNames(extras).map((name, i) => (
             <AccessoryBlock key={name} index={i} name={name} />
           ))}
         </fieldset>

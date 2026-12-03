@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { canAccessStoreRequest } from "@/lib/store-access";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { currentModuleScope, requireModuleAccess } from "@/lib/perms";
@@ -11,8 +14,12 @@ import { adjustCommissionAction } from "../../actions";
 import { RespondForm } from "./respond-form";
 import { StageActions } from "./stage-actions";
 import { storeAiConfigured } from "@/lib/store-ai";
+import { computeDealCommission } from "@/lib/store-commission";
+import { loadCommissionRules } from "@/lib/store-commission-data";
 
 export const dynamic = "force-dynamic";
+/** פעולות ה-AI (שיחה/חיפוש ברשת) יכולות לעבור 10 שניות - ללא זה Vercel חותך אותן. */
+export const maxDuration = 60;
 
 export default async function StoreRequestPage({ params }: { params: { id: string } }) {
   await requireModuleAccess("store");
@@ -20,10 +27,13 @@ export default async function StoreRequestPage({ params }: { params: { id: strin
   const doc = await getAdminFirestore().collection("n_store_requests").doc(params.id).get();
   if (!doc.exists) notFound();
   const r = { ...(doc.data() as Omit<StoreRequest, "id">), id: doc.id } as StoreRequest;
-  if (!scope?.isOwner && !scope?.allows(r.branchId)) notFound();
+  const session = await getServerSession(authOptions);
+  if (!canAccessStoreRequest(scope, r, session?.user?.email)) notFound();
 
   const isOwner = Boolean(scope?.isOwner);
   const upgrade = suggestUpgrade(r.spec, r.lockedFields);
+  // העמלה הצפויה: מה שנקבע להזמנה הזו, ואחרת לפי הכללים (ברירת מחדל 150 למחשב ו-20 לאביזר)
+  const expectedCommission = computeDealCommission(r, await loadCommissionRules());
 
   return (
     <div className="max-w-2xl">
@@ -39,6 +49,7 @@ export default async function StoreRequestPage({ params }: { params: { id: strin
           {r.branchName} · {r.createdByName || r.createdByEmail} · {new Date(r.createdAt).toLocaleString("he-IL")} ·{" "}
           <b className="text-ink">{STATUS_LABEL[r.status]}</b>
           {r.customerPhone ? <> · <span dir="ltr">{r.customerPhone}</span></> : null}
+          {r.customerEmail ? <> · <span dir="ltr">{r.customerEmail}</span></> : null}
         </div>
         <div>
           <span className="text-xs font-semibold text-muted">{r.mode === "guided" ? "התאמה לפי שאלות" : "לפי רצון הלקוח"}</span>
@@ -63,7 +74,7 @@ export default async function StoreRequestPage({ params }: { params: { id: strin
 
       {r.options?.length ? (
         <div className="card mb-4 flex flex-col gap-3">
-          <h2 className="text-base font-bold text-ink">התשובה שלנו</h2>
+          <h2 className="text-base font-bold text-ink">{r.respondedBy === "יועץ אוטומטי" ? "הצעה אוטומטית (לפי המחירון)" : "התשובה שלנו"}</h2>
           {r.options.map((o, i) => (
             <div key={i} className="rounded-lg border border-card-border p-3 text-sm">
               <div className="font-bold text-ink">{o.label}</div>
@@ -74,6 +85,7 @@ export default async function StoreRequestPage({ params }: { params: { id: strin
                   <span className="mr-1 text-[11px] font-normal text-muted">(הערכה, לא מחיר סופי)</span>
                 </div>
               ) : null}
+              {o.accessoriesText ? <div className="mt-1 text-xs text-ink">אביזרים: {o.accessoriesText}</div> : null}
               {o.whyBetter ? <div className="mt-1 text-xs text-ink">במה זה טוב יותר: {o.whyBetter}</div> : null}
             </div>
           ))}
@@ -116,7 +128,27 @@ export default async function StoreRequestPage({ params }: { params: { id: strin
         <div className="card mb-4 text-sm text-ink">אין מלאי כרגע לאפשרות הזו. {r.stockNote || "נחזור אליכם עם חלופה."}</div>
       ) : null}
 
-      {isOwner && r.collection?.by === "branch" ? (
+      {isOwner && r.listings?.length ? (
+        <div className="card mb-4 flex flex-col gap-1 text-sm">
+          <h2 className="text-base font-bold text-ink">אם אין מלאי אצל היבואנים - איפה הכי זול להזמין</h2>
+          {r.listings.map((l, i) => (
+            <div key={i} className="flex flex-wrap items-center justify-between gap-2">
+              <a href={l.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-teal hover:underline">{l.store} · {l.title}</a>
+              <span className="font-bold text-ink">{l.priceILS.toLocaleString("he-IL")} ₪</span>
+            </div>
+          ))}
+          <p className="text-[11px] text-muted">נמצא בחיפוש כשהלקוח ביקש בדיקת מלאי. מחירים אינם מחייבים - לבדוק באתר.</p>
+        </div>
+      ) : null}
+
+      {r.payment ? (
+        <div className="card mb-4 text-sm">
+          שולם באשראי דרך נדרים פלוס: <b>{r.payment.amountILS.toLocaleString("he-IL")} ₪</b> · עסקה {r.payment.transactionId}
+          {r.payment.test ? <span className="mr-1 rounded bg-amber-100 px-1.5 text-xs font-bold text-amber-700">בדיקה</span> : null}
+        </div>
+      ) : null}
+
+      {isOwner && (r.collection?.by === "branch" || r.collection?.commissionToBranch) ? (
         <form action={adjustCommissionAction.bind(null, r.id)} className="card mb-4 flex flex-wrap items-end gap-2 text-sm">
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">עמלת הסניף (₪) - ניתן לתיקון</label>
@@ -131,7 +163,7 @@ export default async function StoreRequestPage({ params }: { params: { id: strin
       ) : null}
 
       <div className="mb-4">
-        <StageActions id={r.id} status={r.status} isOwner={isOwner} options={(r.options ?? []).map((o) => ({ label: o.label }))} finalPriceILS={r.finalPriceILS} accessoriesFinalILS={r.accessoriesFinalILS} hasAccessories={r.spec.kind === "desktop"} />
+        <StageActions id={r.id} status={r.status} isOwner={isOwner} options={(r.options ?? []).map((o) => ({ label: o.label }))} finalPriceILS={r.finalPriceILS} accessoriesFinalILS={r.accessoriesFinalILS} hasAccessories={r.spec.kind === "desktop" || (r.spec.extras?.length ?? 0) > 0 || (r.accessories?.length ?? 0) > 0} expectedCommissionILS={expectedCommission} commissionOverridden={typeof r.commissionOverrideILS === "number"} />
       </div>
 
       {isOwner && ["new", "in_review", "answered", "no_stock"].includes(r.status) ? (

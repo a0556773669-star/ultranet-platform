@@ -3,7 +3,7 @@ import { Coins } from "lucide-react";
 import { requireOwner } from "@/lib/perms";
 import { getAdminFirestore } from "@/lib/firebase-admin";
 import { COMMISSION_CATEGORY_LABEL, dealSettlement } from "@/lib/store-commission";
-import { COMMISSION_CATEGORIES, currentIsraelMonth, loadCommissionRules } from "@/lib/store-commission-data";
+import { COMMISSION_CATEGORIES, currentIsraelMonth, loadEffectiveRules } from "@/lib/store-commission-data";
 import type { StoreRequest } from "@ultranet/shared-types";
 import { StoreTabs } from "../store-tabs";
 import { saveCommissionRulesAction } from "../actions";
@@ -17,18 +17,20 @@ const money = (n: number) => `${Math.round(n).toLocaleString("he-IL")} ₪`;
 export default async function CommissionsPage({ searchParams }: { searchParams: { month?: string } }) {
   await requireOwner();
   const month = /^\d{4}-\d{2}$/.test(searchParams.month ?? "") ? searchParams.month! : currentIsraelMonth();
-  const rules = await loadCommissionRules();
-  const snap = await getAdminFirestore().collection("n_store_requests").where("collection.by", "==", "branch").get();
-  const deals = snap.docs
+  const rules = await loadEffectiveRules();
+  const colRef = getAdminFirestore().collection("n_store_requests");
+  const [snapBranch, snapOnline] = await Promise.all([colRef.where("collection.by", "==", "branch").get(), colRef.where("collection.commissionToBranch", "==", true).get()]);
+  const deals = [...snapBranch.docs, ...snapOnline.docs]
     .map((d) => ({ ...(d.data() as Omit<StoreRequest, "id">), id: d.id }) as StoreRequest)
     .filter((r) => dealSettlement(r).month === month);
 
-  const byBranch = new Map<string, { name: string; count: number; collected: number; commission: number }>();
+  const byBranch = new Map<string, { name: string; count: number; collected: number; atOwner: number; commission: number }>();
   for (const r of deals) {
     const s = dealSettlement(r);
-    const row = byBranch.get(r.branchId) ?? { name: r.branchName, count: 0, collected: 0, commission: 0 };
+    const row = byBranch.get(r.branchId) ?? { name: r.branchName, count: 0, collected: 0, atOwner: 0, commission: 0 };
     row.count += 1;
     row.collected += s.collected;
+    if (r.collection?.by === "owner" && r.collection.commissionToBranch) row.atOwner += r.collection.amountILS || 0;
     row.commission += s.commission;
     byBranch.set(r.branchId, row);
   }
@@ -45,8 +47,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
       <form action={saveCommissionRulesAction} className="card mb-4 flex flex-col gap-3">
         <h2 className="text-base font-bold text-ink">כללי עמלה לכל מוצר</h2>
         <p className="text-xs text-muted">
-          עמלה נקבעת בסגירת העסקה ונשמרת עליה. שינוי כאן לא משנה עסקאות שנסגרו. ריק = אין עמלה.
-          עמלה מגיעה רק כשהסניף גבה את הכסף.
+          עמלה נקבעת בסגירת העסקה ונשמרת עליה. שינוי כאן לא משנה עסקאות שנסגרו. 0 = אין עמלה.
+          ברירת המחדל: 150 ₪ לכל מחשב ו-20 ₪ לכל אביזר. עמלה מגיעה רק כשהסניף גבה את הכסף, וניתן לעדכן אותה לכל הזמנה לפני שליחת תשובת בדיקת המלאי.
         </p>
         {COMMISSION_CATEGORIES.map((c) => {
           const rule = rules.get(c);
@@ -54,7 +56,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
             <div key={c} className="flex flex-wrap items-center gap-2">
               <span className="w-56 text-sm font-semibold text-ink">{COMMISSION_CATEGORY_LABEL[c]}</span>
               <select name={`${c}_kind`} defaultValue={rule?.kind ?? "fixed"} className={FIELD}>
-                <option value="fixed">סכום קבוע ₪ לעסקה</option>
+                <option value="fixed">{c === "accessory" ? "סכום קבוע ₪ לכל אביזר" : "סכום קבוע ₪ למחשב"}</option>
                 <option value="percent">אחוז מהמחיר הסופי</option>
               </select>
               <input name={`${c}_value`} defaultValue={rule?.value ?? ""} inputMode="decimal" className={`w-24 ${FIELD}`} />
@@ -78,7 +80,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
           <table className="w-full text-sm">
             <thead>
               <tr className="text-right text-xs text-muted">
-                <th className="py-1">סניף</th><th>עסקאות</th><th>נגבה</th><th>עמלה</th><th>מועבר אליי</th>
+                <th className="py-1">סניף</th><th>עסקאות</th><th>נגבה אצל הסניף</th><th>שולם אצלי (אשראי באתר)</th><th>עמלה</th><th>מאזן</th>
               </tr>
             </thead>
             <tbody>
@@ -87,6 +89,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                   <td className="py-1.5 font-semibold text-ink">{r.name}</td>
                   <td>{r.count}</td>
                   <td>{money(r.collected)}</td>
+                  <td>{money(r.atOwner)}</td>
                   <td className="text-teal-dark">{money(r.commission)}</td>
                   <td className="font-bold">{money(r.collected - r.commission)}</td>
                 </tr>
@@ -95,8 +98,9 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
           </table>
         )}
         <p className="mt-2 text-xs text-muted">
-          בסניפי השכרות הסכום בעמודה האחרונה כבר נכלל אוטומטית ב״צריך להעביר״ של החודש (דף העברות ובדו״ח החודשי).
-          בסוגי סניפים אחרים הוא מוצג כאן בלבד.
+          <b>מאזן חיובי</b> = הסניף גבה (מזומן או אשראי אצלו) ומעביר לי את הסכום פחות העמלה. <b>מאזן שלילי</b> = הלקוח שילם באשראי
+          באתר (הכסף אצלי) ואני מעביר לסניף את העמלה. בסניפי השכרות המאזן כבר נכלל אוטומטית ב״צריך להעביר״ של החודש (דף העברות
+          ובדו״ח החודשי), ולא נכלל ברווחיות הניידים. בסוגי סניפים אחרים הוא מוצג כאן בלבד.
         </p>
         <div className="mt-2 text-xs">
           <Link href="/dashboard/store/requests" className="font-semibold text-teal hover:underline">לכל הבקשות</Link>

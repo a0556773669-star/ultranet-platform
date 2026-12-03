@@ -19,6 +19,7 @@ import {
   type SettlementExpenseLine,
 } from "./branch-accounting-data";
 import { buildBranchLedger } from "./branch-ledger";
+import { branchMonthOccupancy } from "./rental-reports";
 
 export interface BranchMonthReport {
   branch: Branch;
@@ -52,6 +53,17 @@ export interface BranchMonthReport {
   transferredAmount: number;
   /** totalDue - transferredAmount. */
   outstanding: number;
+  /**
+   * מדדי הסניף בתחתית הדו"ח: הרווח נטו של הסניף (חלק השותף, אחרי הוצאות הסניף) מתחילת הפעילות
+   * עד היום, והתפוסה בניידים בחודש הדו"ח מול היעד האישי של אותו חודש והיעד הראשי.
+   */
+  kpis: {
+    netProfitToDate: number;
+    occupancy: number | null;
+    /** יעד אישי: התפוסה של החודש הקודם + 5 נק׳ (עד היעד הראשי); null = אין חודש קודם */
+    target: number | null;
+    globalTarget: number;
+  };
 }
 
 export function buildBranchMonthReport(
@@ -92,6 +104,7 @@ export function buildBranchMonthReport(
     totalDue,
     transferredAmount,
     outstanding: totalDue - transferredAmount,
+    kpis: { netProfitToDate: f.balanceToDate, ...branchMonthOccupancy(raw, branch, month) },
   };
 }
 
@@ -161,6 +174,9 @@ const BORDER = "#e3e8ef";
 const TEAL = "#0f766e";
 const GREEN = "#047857";
 const RED = "#b91c1c";
+
+const pct = (n: number): string => `${(n * 100).toFixed(1)}%`;
+const occupancyColor = (occ: number | null, target: number): string => (occ === null ? INK : occ < target ? RED : GREEN);
 
 export interface ReportRenderOptions {
   logoUrl?: string;
@@ -293,8 +309,9 @@ ${
       <td style="padding:18px 20px 4px">
         <div style="font-size:13px;font-weight:800;color:${MUTED};letter-spacing:.02em">חנות סניפים החודש</div>
         <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-top:6px">
-          ${summaryRow("נגבה על ידי הסניף", money(report.storeCollected), INK)}
-          ${summaryRow("עמלת הסניף - מופחתת מההתחשבנות", money(-report.storeCommission), GREEN, true)}
+          ${report.storeCollected > 0 ? summaryRow("נגבה על ידי הסניף (נכלל בהתחשבנות)", money(report.storeCollected), INK) : ""}
+          ${summaryRow(report.storeCollected > 0 ? "עמלת הסניף - מופחתת מההתחשבנות" : "עמלת חנות סניפים - הכסף נגבה אצל ההנהלה, העמלה מופחתת מההתחשבנות", money(-report.storeCommission), GREEN, true)}
+          <tr><td colspan="2" style="padding:6px 10px;font-size:11px;color:${MUTED}">סכומי החנות משפיעים רק על "כמה להעביר" ולא על רווחיות הניידים.</td></tr>
         </table>
       </td>
     </tr>`
@@ -369,6 +386,22 @@ ${
             </td>
           </tr>
         </table>
+      </td>
+    </tr>
+
+    <tr>
+      <td style="padding:0 20px 22px">
+        <div style="font-size:13px;font-weight:800;color:${MUTED};letter-spacing:.02em">מדדי הסניף</div>
+        <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-top:6px">
+          ${summaryRow("הרווח נטו שלך מהסניף עד היום", report.kpis.netProfitToDate < 0 ? `הפסד של ${money(report.kpis.netProfitToDate)}` : money(report.kpis.netProfitToDate), report.kpis.netProfitToDate >= 0 ? GREEN : RED, true)}
+          ${summaryRow(`אחוז תפוסה בניידים - ${label}`, report.kpis.occupancy === null ? "אין נתון" : pct(report.kpis.occupancy), occupancyColor(report.kpis.occupancy, report.kpis.globalTarget), true)}
+          ${summaryRow("היעד שלך לחודש הזה", report.kpis.target === null ? `${pct(report.kpis.globalTarget)} (יעד ראשי)` : pct(report.kpis.target), INK)}
+          ${report.kpis.target === null ? "" : summaryRow("היעד הראשי לכל הסניפים", pct(report.kpis.globalTarget), INK)}
+        </table>
+        <div style="margin-top:8px;font-size:11px;color:${MUTED};line-height:1.6">
+          התפוסה = ימי השכרה מתוך ימים שבהם הניידים היו זמינים להשכרה (בלי שבתות). היעד האישי עולה בהדרגה: התפוסה של החודש הקודם
+          ועוד 5 נקודות אחוז, עד היעד הראשי.
+        </div>
       </td>
     </tr>
   </table>

@@ -41,20 +41,20 @@ function linkValue(row: GoalRow) {
 }
 
 /** חץ מגמה: שלושת החודשים האחרונים מול שלושת החודשים שלפניהם. */
-function TrendCell({ row }: { row: GoalRow }) {
+function TrendCell({ row, single }: { row: GoalRow; single: boolean }) {
   if (row.goal.linkKind === "inactive" || row.actual == null) return <span className="text-muted">—</span>;
   if (!row.trend) return <span className="text-[11.5px] text-muted">חדש — אין עם מה להשוות</span>;
   const pct = row.trendPct != null ? `${row.trendPct > 0 ? "+" : ""}${Math.round(row.trendPct)}%` : "";
   if (row.trend === "up")
     return (
-      <span className="inline-flex items-center gap-1 font-extrabold text-teal-dark" title="עלייה מול 3 החודשים שלפני">
+      <span className="inline-flex items-center gap-1 font-extrabold text-teal-dark" title={single ? "עלייה מול החודש שלפני" : "עלייה מול 3 החודשים שלפני"}>
         <ArrowUpLeft className="h-5 w-5" />
         עלייה {pct}
       </span>
     );
   if (row.trend === "down")
     return (
-      <span className="inline-flex items-center gap-1 font-extrabold text-red-600" title="ירידה מול 3 החודשים שלפני">
+      <span className="inline-flex items-center gap-1 font-extrabold text-red-600" title={single ? "ירידה מול החודש שלפני" : "ירידה מול 3 החודשים שלפני"}>
         <ArrowDownRight className="h-5 w-5" />
         ירידה {pct}
       </span>
@@ -157,9 +157,14 @@ function GoalLine({ row, board }: { row: GoalRow; board: Board }) {
       </td>
       <td className="whitespace-nowrap px-3 py-2.5 text-[13px] font-extrabold text-ink">
         {row.actual == null ? <span className="text-muted">—</span> : money(row.actual)}
-        {row.actual != null && row.monthsCounted < 3 && (
+        {row.actual != null && board.months.length > 1 && row.monthsCounted < 3 && (
           <div className="text-[10.5px] font-semibold text-muted">
             {row.monthsCounted === 1 ? "חודש מלא אחד" : `${row.monthsCounted} חודשים מלאים`}
+          </div>
+        )}
+        {row.currentMonthActual != null && row.goal.linkKind !== "inactive" && (
+          <div className="text-[10.5px] font-semibold text-muted">
+            החודש עד כה: {money(row.currentMonthActual)}
           </div>
         )}
       </td>
@@ -179,7 +184,7 @@ function GoalLine({ row, board }: { row: GoalRow; board: Board }) {
         )}
       </td>
       <td className="whitespace-nowrap px-3 py-2.5 text-[12px]">
-        <TrendCell row={row} />
+        <TrendCell row={row} single={board.months.length === 1} />
       </td>
       <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-muted">
         {row.computersActual != null || row.goal.computersTarget != null ? (
@@ -229,7 +234,7 @@ export function GoalsBoard({ board }: { board: Board }) {
           sub={`${pct}% מיעד של ${money(targetMeasured)}`}
         />
         <Stat label="שורות שעומדות ביעד" value={`${onTrack} מתוך ${measured.length}`} />
-        <Stat label="מגמה" value={`${up} בעלייה · ${down} בירידה`} sub="מול שלושת החודשים שלפני" />
+        <Stat label="מגמה" value={`${up} בעלייה · ${down} בירידה`} sub={board.months.length === 1 ? "מול החודש שלפני" : "מול שלושת החודשים שלפני"} />
         <Stat
           label="יעד חודשי כולל (בלי שורות לא פעילות)"
           value={money(targetAll)}
@@ -244,7 +249,7 @@ export function GoalsBoard({ board }: { board: Board }) {
               <th className="px-3 py-2">שורה</th>
               <th className="px-3 py-2">נמדד מול</th>
               <th className="px-3 py-2">יעד מחזור לחודש</th>
-              <th className="px-3 py-2">בפועל (ממוצע 3 חודשים)</th>
+              <th className="px-3 py-2">{board.months.length === 1 ? "בפועל (החודש שנבחר)" : "בפועל (ממוצע 3 חודשים)"}</th>
               <th className="px-3 py-2">התקדמות</th>
               <th className="px-3 py-2">מגמה</th>
               <th className="px-3 py-2">מחשבים</th>

@@ -62,6 +62,8 @@ export interface GoalRow {
   trend: GoalTrend | null;
   /** מחשבים פעילים כרגע באתר (סניפי השכרות בלבד) */
   computersActual: number | null;
+  /** מה שנכנס עד כה בחודש הנוכחי (חודש פתוח - לא נכלל בממוצע). null = אין מקור נמדד */
+  currentMonthActual: number | null;
 }
 
 export interface GoalsBoard {
@@ -80,7 +82,7 @@ function isLive(b: Branch) {
  * הממוצע הזה לממוצע של שלושת החודשים שלפניהם. בסניף שנפתח בתוך החלון סופרים רק מחודש הפתיחה,
  * כדי שחודשים שבהם הסניף עוד לא היה קיים לא יורידו את הממוצע ולא ייצרו "עלייה" מדומה.
  */
-export async function loadGoalsBoard(): Promise<GoalsBoard> {
+export async function loadGoalsBoard(selectedMonth?: string): Promise<GoalsBoard> {
   const db = getAdminFirestore();
   const [goalsSnap, salesSnap, rentalsRaw, rooms, coworking] = await Promise.all([
     db.collection(GOALS_COLLECTION).get(),
@@ -94,10 +96,14 @@ export async function loadGoalsBoard(): Promise<GoalsBoard> {
     .map((d) => ({ ...(d.data() as Omit<Goal, "id">), id: d.id }) as Goal)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const lastFull = shiftMonth(currentMonth(), -1);
-  const window = [-5, -4, -3, -2, -1, 0].map((d) => shiftMonth(lastFull, d));
-  const prevMonths = window.slice(0, 3);
-  const lastMonths = window.slice(3);
-  const wanted = new Set(window);
+  // חודש שנבחר בבורר: הביצוע הוא אותו חודש, וההשוואה תמיד מול החודש שלפניו. בלי בחירה - ממוצע 3 חודשים.
+  const picked = selectedMonth && /^\d{4}-\d{2}$/.test(selectedMonth) ? selectedMonth : "";
+  const window = picked
+    ? [shiftMonth(picked, -1), picked]
+    : [-5, -4, -3, -2, -1, 0].map((d) => shiftMonth(lastFull, d));
+  const prevMonths = picked ? window.slice(0, 1) : window.slice(0, 3);
+  const lastMonths = picked ? window.slice(1) : window.slice(3);
+  const wanted = new Set([...window, currentMonth()]);
 
   // מחזור לפי סניף ולפי חודש, רק לחודשים שהדף צריך.
   const byBranch = new Map<string, Record<string, number>>();
@@ -216,6 +222,7 @@ export async function loadGoalsBoard(): Promise<GoalsBoard> {
       trendPct,
       trend,
       computersActual,
+      currentMonthActual: series ? (series[currentMonth()] ?? 0) : null,
     };
   });
 

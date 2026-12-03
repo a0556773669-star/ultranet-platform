@@ -5,6 +5,7 @@ import { requireModuleAccess } from "@/lib/perms";
 import { branchMonthlyIncomeRows, loadComputerRoomAccounting, SHARED_EXPENSE_BRANCH_ID } from "@/lib/computer-room-accounting";
 import { monthLabel } from "@/lib/branch-income-excel";
 import { ClickableRow } from "@/components/clickable-row";
+import { lastClosedMonth } from "@/lib/recurring-expenses";
 import { saveMonthlyBranchIncomeAction } from "./actions";
 import { IncomeEntryPanel } from "./[id]/income-entry-panel";
 
@@ -61,7 +62,7 @@ export default async function ComputerRoomsAccountingHomePage({
           <IncomeEntryPanel
             saveMonthly={saveMonthlyBranchIncomeAction}
             branches={branchMonthlyIncomeRows(data)}
-            defaultMonth={enterMonth ?? new Date().toISOString().slice(0, 7)}
+            defaultMonth={enterMonth ?? lastClosedMonth()}
             initialOpen={!!enterMonth}
             back="/dashboard/computer-rooms-accounting"
           />

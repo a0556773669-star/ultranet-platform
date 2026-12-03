@@ -24,8 +24,7 @@ const PERM_OPTIONS: { key: PermissionKey; label: string; hint?: string }[] = [
   { key: "coworking", label: "משרד שיתופי" },
   { key: "accounting", label: "הנה\"ח" },
   { key: "charging", label: "סליקה וקבלות" },
-  { key: "shop", label: "חנות AI" },
-  { key: "store", label: "חנות סניפים", hint: "התאמת מחשב ללקוח, נהלים והדרכות - רק לסניפים שמסמנים" },
+  { key: "store", label: "חנות סניפים - יועץ AI להתאמת מחשב ללקוח", hint: "זו החנות החדשה: צ'אט עם יועץ, מחירי שוק, נהלים, בדיקת מלאי ועמלות. לסמן לסניפים שמקבלים אותה" },
   { key: "duxus", label: "משימות ונהלים" },
   { key: "investment", label: "השקעה", hint: "טאב ההשקעה (יצחק ברון) — צפייה בלבד; עריכה לבעלים" },
 ];

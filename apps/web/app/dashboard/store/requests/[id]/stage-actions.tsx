@@ -3,7 +3,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { StorePayment } from "./store-payment";
 import type { StoreRequestStatus } from "@ultranet/shared-types";
+import type { ActionResult } from "@/lib/action-result";
 import {
   closeDealAction,
   confirmStockAction,
@@ -25,24 +27,31 @@ type Props = {
   finalPriceILS?: number;
   accessoriesFinalILS?: number;
   hasAccessories: boolean;
+  /** העמלה הצפויה לסניף על ההזמנה (ברירת מחדל לפי הכללים, או מה שהבעלים קבע) */
+  expectedCommissionILS: number;
+  commissionOverridden: boolean;
 };
 
 /** הפעולה הבאה בשרשרת (מהצעה לעסקה) - לסניף או לבעלים, לפי הסטטוס. */
-export function StageActions({ id, status, isOwner, options, finalPriceILS, accessoriesFinalILS, hasAccessories }: Props) {
-  const [collectedBy, setCollectedBy] = useState<"branch" | "owner">("branch");
+export function StageActions({ id, status, isOwner, options, finalPriceILS, accessoriesFinalILS, hasAccessories, expectedCommissionILS, commissionOverridden }: Props) {
+  const [collectedBy, setCollectedBy] = useState<"branch" | "owner" | "online">("branch");
   const [method, setMethod] = useState<"cash" | "card" | "transfer">("cash");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
 
-  function run(fn: () => Promise<void>) {
+  function run(fn: () => Promise<ActionResult<void>>) {
     setError("");
     startTransition(async () => {
       try {
-        await fn();
+        const res = await fn();
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
         router.refresh();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "שגיאה");
+      } catch {
+        setError("אירעה שגיאה בחיבור לשרת (ייתכן שהפעולה ארכה מדי). רעננו את הדף ובדקו אם הפעולה בוצעה.");
       }
     });
   }
@@ -75,6 +84,10 @@ export function StageActions({ id, status, isOwner, options, finalPriceILS, acce
       >
         <h2 className="text-base font-bold text-ink">בדיקת מלאי (הנהלה)</h2>
         <input name="finalPriceILS" inputMode="numeric" placeholder="מחיר סופי למחשב ₪" className={FIELD} />
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-muted">עמלת הסניף על ההזמנה הזו (₪) - ניתן לעדכן לפני השליחה</label>
+          <input name="commissionOverrideILS" defaultValue={expectedCommissionILS} inputMode="numeric" className={FIELD} />
+        </div>
         {hasAccessories ? <input name="accessoriesFinalILS" inputMode="numeric" placeholder="מחיר סופי לציוד נלווה ₪ (אם יש)" className={FIELD} /> : null}
         <input name="stockNote" placeholder="הערה לסניף / סיבה אם אין מלאי (רשות)" className={FIELD} />
         <div className="flex gap-2">
@@ -89,7 +102,6 @@ export function StageActions({ id, status, isOwner, options, finalPriceILS, acce
   }
 
   if (status === "stock_confirmed") {
-    if (isOwner) return <div className="card text-sm text-muted">ממתינים שהסניף יסגור את העסקה עם הלקוח.</div>;
     const total = (finalPriceILS ?? 0) + (accessoriesFinalILS ?? 0);
     return (
       <div className="card flex flex-col gap-3">
@@ -98,10 +110,15 @@ export function StageActions({ id, status, isOwner, options, finalPriceILS, acce
           המחיר הסופי ללקוח: <b>{total.toLocaleString("he-IL")} ₪</b>
           {accessoriesFinalILS ? <span className="text-xs text-muted"> (כולל ציוד נלווה {accessoriesFinalILS.toLocaleString("he-IL")} ₪)</span> : null}. סוגרים עם הלקוח במחיר הזה.
         </p>
+        <p className="text-sm text-ink">
+          העמלה שלכם על העסקה (אם אתם גובים): <b className="text-teal-dark">{expectedCommissionILS.toLocaleString("he-IL")} ₪</b>
+          {commissionOverridden ? <span className="text-xs text-muted"> (נקבעה להזמנה זו)</span> : null}
+        </p>
         <div>
           <div className="mb-1 text-xs font-semibold text-muted">מי גובה את הכסף?</div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setCollectedBy("branch")} className={collectedBy === "branch" ? "pill-active" : "pill-inactive"}>הסניף גובה (זכאי לעמלה)</button>
+            <button type="button" onClick={() => setCollectedBy("online")} className={collectedBy === "online" ? "pill-active" : "pill-inactive"}>אשראי באתר (נדרים פלוס)</button>
             <button type="button" onClick={() => setCollectedBy("owner")} className={collectedBy === "owner" ? "pill-active" : "pill-inactive"}>הנהלה גובה ישירות</button>
           </div>
         </div>
@@ -117,9 +134,13 @@ export function StageActions({ id, status, isOwner, options, finalPriceILS, acce
           </div>
         ) : null}
         <p className="text-xs text-muted">אחרי הסגירה המחשב יוצא אליכם במשלוח ויגיע לסניף בעוד כמה ימים. מומלץ להגיד ללקוח שזה ייקח כמה ימים.</p>
-        <button type="button" disabled={pending} onClick={() => run(() => closeDealAction(id, { collectedBy, method: collectedBy === "branch" ? method : undefined }))} className="btn-primary w-fit disabled:opacity-40">
-          סגרתי את העסקה
-        </button>
+        {collectedBy === "online" ? (
+          <StorePayment id={id} amountILS={total} isOwner={isOwner} onClosed={() => router.refresh()} />
+        ) : (
+          <button type="button" disabled={pending} onClick={() => run(() => closeDealAction(id, { collectedBy, method: collectedBy === "branch" ? method : undefined }))} className="btn-primary w-fit disabled:opacity-40">
+            סגרתי את העסקה
+          </button>
+        )}
         {err}
       </div>
     );
